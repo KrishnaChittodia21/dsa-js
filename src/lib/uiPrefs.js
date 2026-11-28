@@ -33,6 +33,8 @@ const DEFAULT = {
   notebookOpen: false,
   /** the floating Notebook button folded into a small tab at the screen edge */
   notebookFabHidden: false,
+  /** the step-through player's drawing: '3d' (isometric floor) | '2d' (flat panels) */
+  vizMode: '3d',
 };
 
 let cache = null;

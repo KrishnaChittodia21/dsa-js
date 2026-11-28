@@ -90,3 +90,42 @@ test('Save toggles an item in and out of Saved, and it survives an export/import
   assert.deepEqual(reimported.saved, saved.saved);
   assert.deepEqual(run([{ type: 'SAVE_TOGGLE', key: 'q:two-sum' }], saved).saved, {});
 });
+
+test('JS Core: modules marked done and predictions kept; once right stays right; older saves gain the key', () => {
+  const s = run([
+    { type: 'CORE_PREDICT', key: 'weird:nan', ok: false },
+    { type: 'CORE_PREDICT', key: 'weird:nan', ok: true },
+    { type: 'CORE_PREDICT', key: 'weird:nan', ok: false },
+    { type: 'CORE_MODULE_DONE', id: 'closures' },
+  ]);
+  assert.deepEqual({ ok: s.core.predict['weird:nan'].ok, tries: s.core.predict['weird:nan'].tries }, { ok: true, tries: 3 });
+  assert.ok(s.core.modules.closures);
+  const { core, ...older } = initialProgress();
+  assert.deepEqual(migrate(older).core, {});
+});
+
+test('JS Core predictions for the Revision queue: still wrong now; right after a miss, a re-check 7 days later', async () => {
+  const { coreMisses } = await import('../src/core/misses.js');
+  const s = run([
+    { type: 'CORE_PREDICT', key: 'drill:closures:0', ok: false },
+    { type: 'CORE_PREDICT', key: 'drill:closures:2', ok: false },
+    { type: 'CORE_PREDICT', key: 'drill:this:1', ok: false },
+    { type: 'CORE_PREDICT', key: 'drill:this:1', ok: true },
+    { type: 'CORE_PREDICT', key: 'drill:this:2', ok: true }, // right first time: never queued
+    { type: 'CORE_PREDICT', key: 'weird:nan', ok: false },
+  ]);
+  const m = coreMisses(s);
+  assert.deepEqual(m.modules.closures, { wrong: 2, recheck: 0, due: 0 });
+  assert.deepEqual(m.modules.this, { wrong: 0, recheck: 1, due: 7 });
+  assert.equal(m.weird.wrong, 1);
+  assert.equal(coreMisses(s, Date.now() + 8 * 86400000).modules.this.due, 0, 'due once 7 days have passed');
+  assert.equal(coreMisses(initialProgress()).weird, null);
+
+  // the re-check, 8 days on: right clears it for good, wrong restarts the clock
+  const old = Date.now() - 8 * 86400000;
+  const aged = { ...s, core: { ...s.core, predict: { ...s.core.predict, 'drill:this:1': { ok: true, tries: 2, at: old, okAt: old } } } };
+  const passed = progressReducer(aged, { type: 'CORE_PREDICT', key: 'drill:this:1', ok: true });
+  assert.equal(coreMisses(passed).modules.this, undefined);
+  const failed = progressReducer(aged, { type: 'CORE_PREDICT', key: 'drill:this:1', ok: false });
+  assert.deepEqual(coreMisses(failed).modules.this, { wrong: 0, recheck: 1, due: 7 });
+});

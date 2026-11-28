@@ -14,6 +14,7 @@ import {
   Bookmark,
   Clapperboard,
   Compass,
+  Cpu,
   Flame,
   House,
   Layers,
@@ -62,6 +63,7 @@ const DOCK = [
   { k: 'topics', to: '/contents', label: 'Topics & contents', icon: ListTree, match: (p) => p.startsWith('/contents') || (p.startsWith('/topic/') && !p.includes('/q/')) },
   { k: 'patterns', to: '/patterns', label: 'Patterns', icon: Layers, match: (p) => p.startsWith('/patterns') },
   { k: 'visualize', to: '/visualize', label: 'Visualizer', icon: Activity, match: (p) => p.startsWith('/visualize') },
+  { k: 'core', to: '/core', label: 'JS Core', icon: Cpu, match: (p) => p.startsWith('/core') },
   { k: 'revision', to: '/revision', label: 'Revision', icon: RotateCcw, match: (p) => p.startsWith('/revision') },
   { k: 'shorts', to: '/shorts', label: 'Shorts', icon: Clapperboard, match: (p) => p.startsWith('/shorts') },
   { k: 'companies', to: '/companies', label: 'Companies', icon: Building2, match: (p) => p.startsWith('/companies') },
@@ -89,7 +91,7 @@ function pageOf(p) {
 }
 
 /** pages worth offering under "Continue where you left off" */
-const STUDY_PAGE = /^\/(topic|visualize|tools|finder|patterns|toolkit)(\/|$)/;
+const STUDY_PAGE = /^\/(topic|visualize|tools|finder|patterns|toolkit|core)(\/|$)/;
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 const SEARCH_KEY = IS_MAC ? '⌘K' : 'Ctrl K';
 
@@ -115,6 +117,7 @@ function describeRoute(pathname, stats) {
   if (matchPath('/companies/:companyId', pathname)) return { crumb: pathname.slice(1), ctx: 'company question list' };
   if (matchPath('/toolkit/:toolId', pathname)) return { crumb: pathname.slice(1), ctx: 'toolkit structure' };
   if (matchPath('/shorts/:id', pathname)) return { crumb: pathname.slice(1), ctx: 'Short' };
+  if (matchPath('/core/:moduleId', pathname)) return { crumb: pathname.slice(1), ctx: 'JS Core module' };
   const seg = pathname.split('/')[1] || '';
   const map = {
     '': ['dashboard', `${stats.topicsCompleted} / ${stats.topicsTotal} topics complete`],
@@ -130,6 +133,7 @@ function describeRoute(pathname, stats) {
     progress: ['progress', `${stats.overall}% overall mastery`],
     companies: ['companies', 'interview questions by company'],
     tools: ['tools', 'cheat sheet · toolkit · JS · playground'],
+    core: ['js-core', 'how the engine runs your code'],
     achievements: ['achievements', 'badges'],
     settings: ['settings', 'appearance · guide · data'],
   };
@@ -272,6 +276,7 @@ export function parentOf(pathname) {
   if (m) return { to: `/topic/${m.params.topicId}#questions`, label: topicById[m.params.topicId]?.title || 'topic' };
   if (matchPath('/topic/:topicId', pathname)) return { to: '/contents', label: 'Topics & contents' };
   if (matchPath('/shorts/:id', pathname)) return { to: '/shorts', label: 'Shorts' };
+  if (matchPath('/core/:moduleId', pathname)) return { to: '/core', label: 'JS Core' };
   if (matchPath('/toolkit/:toolId', pathname)) return { to: '/tools?tab=toolkit', label: 'JS DSA toolkit' };
   if (matchPath('/companies/:companyId', pathname)) return { to: '/companies', label: 'Companies' };
   if (pathname === '/finder') return { to: '/patterns', label: 'Patterns' };

@@ -3,12 +3,14 @@ import { Link } from 'react-router';
 import Icon from '../components/ui/Icon.jsx';
 import { useProgress } from '../state/ProgressContext.jsx';
 import { missedCheckpoints, mistakeQuestions, topicStats, topicStatus, weakAreas } from '../state/selectors.js';
+import { useCoreContent } from '../core/useCoreContent.js';
+import { coreMisses } from '../core/misses.js';
 import { patternById, topics } from '../content/index.js';
 
 const DAY = 86400000;
 const LESSON_INTERVALS = [1, 3, 7, 21, 60]; // spaced checks after a lesson is completed (days)
 const DIFF_CHIP = { Easy: 'chip--easy', Medium: 'chip--med', Hard: 'chip--hard' };
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n, w, many = `${w}s`) => `${n} ${n === 1 ? w : many}`;
 const shortName = (name = '') => name.replace(/^.*?—\s*/, '');
 
 function DiffChip({ d }) {
@@ -43,10 +45,11 @@ function retryReasons(st) {
 }
 
 /**
- * The revision queue: the app's three real revision sources (questions to retry, weak areas,
- * completed lessons) merged into one FIFO-ish queue ordered by when each item is due.
+ * The revision queue: the app's real revision sources (questions to retry, weak areas, completed lessons,
+ * JS Core predictions still wrong) merged into one FIFO-ish queue ordered by when each item is due.
+ * coreTitle: moduleId → title (the JS Core content loads lazily, so it can briefly be the id).
  */
-function buildQueue(progress, now) {
+function buildQueue(progress, now, coreTitle) {
   const items = [];
   for (const q of mistakeQuestions(progress)) {
     const st = progress.questions[q.id];
@@ -94,10 +97,22 @@ function buildQueue(progress, now) {
       to: `/topic/${t.id}?tab=review`,
     });
   }
+  const cm = coreMisses(progress, now);
+  const coreWhy = (g, w) =>
+    g.wrong
+      ? `${plural(g.wrong, w)} still predicted wrong${g.recheck ? ` · ${plural(g.recheck, 'earlier miss', 'earlier misses')} to re-check` : ''} · predict again, then watch it run`
+      : `${plural(g.recheck, w)} you got right only after a miss · re-check that ${g.recheck === 1 ? 'it' : 'they'} stuck`;
+  for (const [id, g] of Object.entries(cm.modules)) {
+    items.push({ key: `c:${id}`, kind: 'core', title: coreTitle(id), why: coreWhy(g, 'drill'), due: g.due, rank: g.wrong ? 0 : 2, to: `/core/${id}#core-drills` });
+  }
+  if (cm.weird) {
+    items.push({ key: 'c:weird', kind: 'core', title: 'Weird parts of JS', why: coreWhy(cm.weird, 'snippet'), due: cm.weird.due, rank: cm.weird.wrong ? 0 : 2, to: '/core?tab=weird' });
+  }
   return items.sort((a, b) => a.due - b.due || a.rank - b.rank || a.title.localeCompare(b.title));
 }
 
-const KIND_LABEL = { retry: 'retry', weak: 'weak area', lesson: 'lesson' };
+const KIND_LABEL = { retry: 'retry', weak: 'weak area', lesson: 'lesson', core: 'JS Core' };
+const FRONT_TAG = { weak: 'weak area · review tab', lesson: 'completed lesson · review tab', core: 'JS Core · predict the output' };
 
 function Slab({ item, index, front, wait }) {
   return (
@@ -125,9 +140,10 @@ function Slab({ item, index, front, wait }) {
 
 export default function RevisionPage() {
   const { progress } = useProgress();
+  const core = useCoreContent();
   const [allRetry, setAllRetry] = useState(false);
   const now = Date.now();
-  const queue = useMemo(() => buildQueue(progress, now), [progress]); // eslint-disable-line react-hooks/exhaustive-deps
+  const queue = useMemo(() => buildQueue(progress, now, (id) => core?.CORE_MODULES.find((m) => m.id === id)?.title || id), [progress, core]); // eslint-disable-line react-hooks/exhaustive-deps
   const weak = useMemo(() => weakAreas(progress), [progress]);
   const mistakes = useMemo(() => mistakeQuestions(progress), [progress]);
   const studied = topics.filter((t) => ['completed', 'in-progress'].includes(topicStatus(t, progress)) && topicStats(t, progress).lessonCompleted);
@@ -156,7 +172,7 @@ export default function RevisionPage() {
             &amp; recall<span className="rv-dot">.</span>
           </h1>
           <p className="lead">
-            Spaced review beats re-reading. Your queue mixes the app’s three revision sources: <b>questions to retry</b>, <b>weak areas</b> and <b>completed lessons</b> — ordered by when each one is due.
+            Spaced review beats re-reading. Your queue mixes <b>questions to retry</b>, <b>weak areas</b>, <b>completed lessons</b> and <b>JS Core outputs you predicted wrong</b> — ordered by when each one is due.
           </p>
           <div className="rv-kpis">
             <div>
@@ -205,7 +221,7 @@ export default function RevisionPage() {
                     {front.pattern && <span className="tag">{front.pattern}</span>}
                   </>
                 ) : (
-                  <span className="tag">{front.kind === 'weak' ? 'weak area · review tab' : 'completed lesson · review tab'}</span>
+                  <span className="tag">{FRONT_TAG[front.kind]}</span>
                 )}
               </div>
               <p className="rv-drill-why">{front.why}</p>
@@ -226,9 +242,11 @@ export default function RevisionPage() {
                 <Link className="btn btn--plasma" to={front.to}>
                   Start drill <Icon name="play" size={18} />
                 </Link>
-                <Link className="btn btn--ghost" to="/tools?tab=cheatsheet">
-                  Cheat sheet
-                </Link>
+                {front.kind !== 'core' && (
+                  <Link className="btn btn--ghost" to="/tools?tab=cheatsheet">
+                    Cheat sheet
+                  </Link>
+                )}
               </div>
               {queue.length > 1 && (
                 <div className="rv-after">
@@ -277,6 +295,10 @@ export default function RevisionPage() {
             <span>
               <i className="cube" style={{ '--c': 'var(--ice)' }} />
               completed lesson
+            </span>
+            <span>
+              <i className="cube" style={{ '--c': 'var(--uv)' }} />
+              JS Core
             </span>
           </div>
         </div>

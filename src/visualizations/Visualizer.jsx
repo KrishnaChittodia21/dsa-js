@@ -6,6 +6,9 @@ import { SCENARIO_COMPLEXITY, bigoClass } from './complexity.js';
 import Icon from '../components/ui/Icon.jsx';
 import { Link } from 'react-router';
 import { questionById } from '../content/index.js';
+import IsoStage from '../components/core/iso/IsoStage.jsx';
+import { KINDS_3D, drawPanels, panelsWorld } from './iso/panels3d.js';
+import { saveUiPrefs, useUiPrefs } from '../lib/uiPrefs.js';
 
 const PREDICT_KEY = 'dsa-journey:predict-mode';
 function loadPredictPref() {
@@ -86,6 +89,9 @@ function useFrameMotion(ref, frame, motion) {
 const BAR_SCENARIOS = new Set(['merge-sort', 'quick-sort', 'counting-sort', 'cyclic-sort', 'dutch-flag']);
 // Panels that read as "state" go to the side column (a variables grid, stacks as voxel towers).
 const SIDE_KINDS = new Set(['vars', 'stack']);
+// 3D view: the stack is a tower on the floor; vars stay an HTML grid beside it, tables stay HTML under the floor
+const SIDE_KINDS_3D = new Set(['vars']);
+const is3d = (p) => KINDS_3D.has(p.kind);
 const SPEEDS = [
   [1800, '0.5×'],
   [1100, '1×'],
@@ -309,14 +315,34 @@ export default function Visualizer({ scenario, input, caption, compact = false, 
   useFrameMotion(body, frames[step], motion);
 
   const [stageRef, zoom] = useFitZoom(frames[step], undefined, frames); // before the early return: hooks run in the same order
+  // 3D (default) or 2D, remembered in the UI prefs; a run with nothing 3D-drawable (only vars / tables) stays 2D
+  const view3d = useUiPrefs().vizMode !== '2d';
+  const can3d = useMemo(() => frames.some((f) => f.panels?.some(is3d)), [frames]);
+  const use3d = view3d && can3d;
+  const sideKinds = use3d ? SIDE_KINDS_3D : SIDE_KINDS;
   // decided per run, not per frame, so the side column never appears or vanishes mid-run
-  const hasSide = useMemo(() => frames.some((f) => f.panels?.some((p) => SIDE_KINDS.has(p.kind))), [frames]);
+  const hasSide = useMemo(() => frames.some((f) => f.panels?.some((p) => sideKinds.has(p.kind))), [frames, sideKinds]);
+  const bars = barsProp ?? BAR_SCENARIOS.has(scenario);
+  const cur = frames[Math.min(step, frames.length - 1)];
+  const world = useMemo(() => (use3d && cur ? panelsWorld((cur.panels || []).filter(is3d), { bars }) : null), [use3d, cur, bars]);
+  // the floor never draws below 80% size, so labels stay readable: a big world (a large trie or grid) makes the
+  // stage taller and scrolls sideways inside it instead of shrinking its text away
+  const floorMin = useMemo(() => {
+    if (!use3d) return null;
+    let w = 0;
+    let h = 0;
+    for (const f of frames) {
+      const b = panelsWorld((f.panels || []).filter(is3d), { bars }).box;
+      w = Math.max(w, b[2] - b[0] + 60);
+      h = Math.max(h, b[3] - b[1] + 60);
+    }
+    return { minWidth: Math.round(w * 0.8), minHeight: Math.round(h * 0.8) };
+  }, [use3d, frames, bars]);
   if (!def) return <div className="card muted small">Unknown visualization “{scenario}”.</div>;
   const frame = frames[Math.min(step, frames.length - 1)] || { note: '', panels: [] };
   const last = frames.length - 1;
-  const bars = barsProp ?? BAR_SCENARIOS.has(scenario);
-  const stagePanels = frame.panels.filter((p) => !SIDE_KINDS.has(p.kind));
-  const sidePanels = frame.panels.filter((p) => SIDE_KINDS.has(p.kind));
+  const stagePanels = frame.panels.filter((p) => !sideKinds.has(p.kind) && !(use3d && is3d(p)));
+  const sidePanels = frame.panels.filter((p) => sideKinds.has(p.kind));
   const problem = def.problem;
   const linked = problem?.questionId ? questionById[problem.questionId] : null;
   const practice = linked && (
@@ -400,6 +426,15 @@ export default function Visualizer({ scenario, input, caption, compact = false, 
           <p className="viz-desc">{caption || def.description}</p>
         </div>
         <div className="viz-head-act">
+          {can3d && (
+            <div className="seg viz-dim" role="group" aria-label="Drawing">
+              {['3d', '2d'].map((m) => (
+                <button key={m} type="button" aria-pressed={(m === '3d') === view3d} onClick={() => saveUiPrefs({ vizMode: m })}>
+                  {m.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          )}
           {totalPredicts > 0 && (
             <span className="viz-predict-toggle" title="Pause at key steps and ask what happens next">
               <span className="viz-predict-l" id={`pm-${scenario}`}>
@@ -454,7 +489,12 @@ export default function Visualizer({ scenario, input, caption, compact = false, 
       )}
 
       <div ref={body} className={`viz-body${hasSide || showCx ? ' viz-body--side' : ''}`}>
-        <div className="viz-stage" ref={stageRef} style={zoom < 1 ? { zoom } : undefined}>
+        <div className={`viz-stage${use3d ? ' viz-stage--3d' : ''}`} ref={stageRef} style={!use3d && zoom < 1 ? { zoom } : undefined}>
+          {use3d && (
+            <div className="viz-iso-wrap" style={floorMin}>
+              <IsoStage world={world} render={drawPanels} dur={motion.ms} className="viz-iso" label={`${def.title}, drawn in 3D: step ${step + 1} of ${frames.length}`} />
+            </div>
+          )}
           {stagePanels.map((p, i) => (
             <Panel key={i} panel={p} bars={bars} />
           ))}

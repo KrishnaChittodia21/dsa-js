@@ -28,6 +28,8 @@ export const initialProgress = () => ({
   animate: {},
   // v2: when the last backup was exported (ms), for the "back up" nudge on the Progress page
   exportedAt: null,
+  // JS Core (/core): { modules: { [moduleId]: doneAt }, predict: { ['drill:<module>:<i>' | 'weird:<id>']: { ok, tries, at } } }
+  core: {},
 });
 
 /**
@@ -37,7 +39,7 @@ export const initialProgress = () => ({
 export function migrate(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
   const out = { ...initialProgress(), ...s };
-  for (const k of ['topics', 'checkpoints', 'reflections', 'questions', 'activity', 'achievements', 'saved', 'shorts', 'stepDays', 'shortDays', 'animate'])
+  for (const k of ['topics', 'checkpoints', 'reflections', 'questions', 'activity', 'achievements', 'saved', 'shorts', 'stepDays', 'shortDays', 'animate', 'core'])
     if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
   // v1 → v2 only added `saved` and `exportedAt`, both filled in above
   out.version = VERSION;
@@ -57,6 +59,7 @@ const touch = (state) => {
 };
 
 const now = () => Date.now();
+const RECHECK_DAYS = 7; // keep in step with src/core/misses.js
 
 function updateTopic(state, topicId, patch) {
   const prev = state.topics[topicId] || {};
@@ -218,6 +221,23 @@ export function progressReducer(state, action) {
       const diverged = { ...a.diverged };
       delete diverged[action.key];
       return { ...touch(state), animate: { ...a, passed: (a.passed || 0) + 1, fixed: (a.fixed || 0) + (wasDiverged ? 1 : 0), diverged } };
+    }
+    case 'CORE_MODULE_DONE': { // a JS Core module marked done
+      const c = state.core;
+      return { ...touch(state), core: { ...c, modules: { ...c.modules, [action.id]: c.modules?.[action.id] || now() } } };
+    }
+    case 'CORE_PREDICT': { // a predict-the-output answer checked by the engine; once right stays right
+      const c = state.core;
+      const prev = c.predict?.[action.key];
+      const t = now();
+      const okAt = prev?.okAt ?? prev?.at; // when it first came right (older saves: the last try)
+      const entry = { ok: !!(prev?.ok || action.ok), tries: (prev?.tries || 0) + 1, at: t };
+      // spaced re-check (src/core/misses.js): okAt starts the clock, a wrong answer at the re-check restarts it,
+      // a right one RECHECK_DAYS later clears it for good
+      if (prev?.ok) entry.okAt = action.ok ? okAt : t;
+      else if (action.ok) entry.okAt = t;
+      if (prev?.reviewed || (prev?.ok && action.ok && t - okAt >= RECHECK_DAYS * 864e5)) entry.reviewed = true;
+      return { ...touch(state), core: { ...c, predict: { ...c.predict, [action.key]: entry } } };
     }
     case 'SAVE_TOGGLE': {
       const saved = { ...state.saved };
