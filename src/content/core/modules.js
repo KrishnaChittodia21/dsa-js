@@ -1,4 +1,5 @@
-// JS Core lessons: 22 modules in 5 tracks. Plain data, no imports.
+// JS Core lessons: 22 modules in 5 tracks. Plain data; more examples per module live in presets-more.js.
+import { PRESETS_MORE } from './presets-more.js';
 // Every preset and drill is run by the Engine room, so code follows the engine's rules:
 // console.log of primitives only, no DOM/globals, small loops, timers ≤ 1000 ms.
 // ★ modules (pdf: true) use the examples from "Weird Parts of JavaScript You don't know About".
@@ -2270,3 +2271,5 @@ setTimeout(() => console.log('n is still ' + n), 100);`, out: ['stopped at 3', '
     ],
   },
 ];
+
+for (const m of CORE_MODULES) m.presets.push(...(PRESETS_MORE[m.id] || []));
