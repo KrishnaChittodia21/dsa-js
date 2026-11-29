@@ -532,3 +532,50 @@
   .vz-pick { padding: 14px 14px 16px; }
   .vz-algos { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 330px; }
 }
+
+/* ---------- 3D stage (iso/panels3d.js drawn by components/core/iso/IsoStage): the JS Core Engine room's isometric
+   look, so its --iso-* tokens and .iso-* text rules are repeated here (core.css only loads on JS Core pages).
+   The floor fills the stage; a big world keeps at least half size (inline min-width/height) and scrolls inside. */
+.viz-stage--3d { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0; }
+.viz-stage--3d::before { display: none; }
+.viz-stage--3d > .viz-panel { margin: 14px 18px 18px; align-self: center; }
+.viz-iso-wrap { position: relative; flex: 1 0 220px; }
+.viz-iso {
+  --iso-floor: #121016; --iso-grid: rgba(255, 236, 222, 0.06); --iso-top: #e9e3d9; --iso-side: #211e26; --iso-edge: #0d0b10; --iso-label: #f5f1ec; --iso-pill: #1c1922;
+  position: absolute; inset: 0; background: var(--iso-floor);
+}
+:root[data-theme='light'] .viz-iso {
+  --iso-floor: #f3efe8; --iso-grid: rgba(40, 28, 20, 0.07); --iso-top: #fbf8f2; --iso-side: #26222b; --iso-edge: #16131a; --iso-label: #fbf8f2; --iso-pill: #26222b;
+}
+.viz-iso svg { width: 100%; height: 100%; display: block; }
+.viz-iso .iso-face { font: 700 13.5px var(--f-mono); letter-spacing: 0.06em; fill: var(--iso-label); text-transform: uppercase; }
+.viz-iso .iso-top { font: 800 21px var(--f-mono); fill: var(--iso-edge); }
+.viz-iso .iso-top.is-small { font-size: 14px; font-weight: 800; }
+.viz-iso .iso-call line { stroke: var(--iso-edge); stroke-width: 1.5; }
+.viz-iso .iso-call circle { fill: var(--iso-top); stroke: var(--iso-edge); stroke-width: 1.6; }
+.viz-iso .iso-call rect { fill: var(--iso-pill); }
+.viz-iso .iso-call text { font: 700 14px var(--f-ui); fill: #fff; }
+.viz-iso .iso-call.is-tag text { font: 700 13px var(--f-mono); }
+/* pointer pills in the 2D pointer colours */
+.viz-iso .iso-call.ptr-a rect { fill: var(--viz-ptr-a); }
+.viz-iso .iso-call.ptr-b rect { fill: var(--viz-ptr-b); }
+.viz-iso .iso-call.ptr-c rect { fill: var(--viz-ptr-c); }
+.viz-iso .iso-call.ptr-a line, .viz-iso .iso-call.ptr-a circle { stroke: var(--viz-ptr-a); }
+.viz-iso .iso-call.ptr-b line, .viz-iso .iso-call.ptr-b circle { stroke: var(--viz-ptr-b); }
+.viz-iso .iso-call.ptr-c line, .viz-iso .iso-call.ptr-c circle { stroke: var(--viz-ptr-c); }
+.viz-iso .iso-call[class*='ptr-'] text { fill: #120d18; }
+:root[data-theme='light'] .viz-iso .iso-call[class*='ptr-'] text { fill: #fff; }
+/* edges on the floor: graph edges and list links */
+.viz-iso .iso-edge line, .viz-iso .iso-edge path { fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; }
+.viz-iso .iso-edge .iso-arrow { fill: var(--muted); }
+.viz-iso .iso-edge.is-active line, .viz-iso .iso-edge.is-active path { stroke: var(--plasma); stroke-width: 3.2; }
+.viz-iso .iso-edge.is-active .iso-arrow { fill: var(--plasma); }
+.viz-iso .iso-edge.is-done line, .viz-iso .iso-edge.is-done path { stroke: var(--good); stroke-width: 3; }
+.viz-iso .iso-edge.is-done .iso-arrow { fill: var(--good); }
+.viz-iso .iso-edge.is-bad line, .viz-iso .iso-edge.is-bad path { stroke: var(--bad); stroke-width: 3; }
+.viz-iso .iso-edge.is-bad .iso-arrow { fill: var(--bad); }
+.viz-iso .iso-edge.is-visited line, .viz-iso .iso-edge.is-visited path { stroke: var(--ice); }
+.viz-iso .iso-edge.is-visited .iso-arrow { fill: var(--ice); }
+.viz-iso .iso-edge.is-muted { opacity: 0.35; }
+.viz-iso .iso-elabel { font: 700 13px var(--f-mono); fill: var(--text); paint-order: stroke; stroke: var(--iso-floor); stroke-width: 4px; stroke-linejoin: round; }
+.viz-dim button { height: 28px; padding: 0 11px; font-family: var(--f-mono); }

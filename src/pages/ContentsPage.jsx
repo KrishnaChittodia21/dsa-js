@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Check, ChevronRight, Lock, PlayCircle, Search } from 'lucide-react';
+import { Check, ChevronRight, Lock, PlayCircle, Search, X } from 'lucide-react';
 import CoachTip from '../components/guide/CoachTip.jsx';
 import { hasVisual } from '../components/PatternVisual.jsx';
 import { TAB_META } from '../components/guide/studyLoop.js';
 import { useProgress } from '../state/ProgressContext.jsx';
-import { recommendations, topicStats, topicStatus } from '../state/selectors.js';
-import { allPatterns, allQuestions, companiesForQuestion, companyById, companyQuestionsForTopic, EVIDENCE_LEVELS, getCheckpoints, stages, toolkit, topics } from '../content/index.js';
+import { mistakeQuestions, recommendations, topicStats, topicStatus } from '../state/selectors.js';
+import { allPatterns, allQuestions, companies, companiesForQuestion, companyById, companyQuestions, companyQuestionsForTopic, EVIDENCE_LEVELS, getCheckpoints, stages, toolkit, topics } from '../content/index.js';
 
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 150 → "2h30", 420 → "7h", 45 → "45m" */
@@ -64,18 +64,55 @@ const shortPattern = (name) => name.replace(/^.*?—\s*/, '');
 const DIFF_LETTER = { Easy: 'E', Medium: 'M', Hard: 'H' };
 const DIFF_CLS = { Easy: 't-easy', Medium: 't-med', Hard: 't-hard' };
 
+// Filter facets: [URL value, label]. URL params: q, status, diff, company, has (lists are comma-separated).
+const STATUS = [['todo', 'To do'], ['attempted', 'Attempted'], ['missed', 'Missed'], ['solved', 'Solved']];
+const DIFFS = [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']];
+const HAS = [['anim', 'Animation'], ['lesson', 'Lesson']];
+const FILTER_KEYS = ['q', 'status', 'diff', 'company', 'has'];
+/** question id → Set of company ids that asked it */
+const COMPANIES_OF = new Map();
+for (const cq of companyQuestions) if (cq.questionId) (COMPANIES_OF.get(cq.questionId) || COMPANIES_OF.set(cq.questionId, new Set()).get(cq.questionId)).add(cq.company);
+const COMPANY_OPTIONS = companies.filter((c) => allQuestions.some((x) => COMPANIES_OF.get(x.id)?.has(c.id))).sort((a, b) => a.name.localeCompare(b.name));
+const topicHasLesson = (t) => t.lesson.sections.length > 0;
+const topicHasAnim = (t) => t.patterns.some(hasVisual);
+
 /** Everything in the course on one page: stages → topics → lesson steps, patterns, questions, plus every other page. */
 export default function ContentsPage() {
   const { progress } = useProgress();
   const { hash } = useLocation();
-  const [query, setQuery] = useState('');
-  const [onlyUnsolved, setOnlyUnsolved] = useState(false);
-  const [onlyViz, setOnlyViz] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const pick = (k, opts) => (params.get(k) || '').split(',').filter((v) => opts.some(([id]) => id === v));
+  const query = params.get('q') || '';
+  const fStatus = pick('status', STATUS);
+  const fDiff = pick('diff', DIFFS);
+  const fHas = pick('has', HAS);
+  const fCompany = COMPANY_OPTIONS.some((c) => c.id === params.get('company')) ? params.get('company') : '';
+  const setParam = (k, v) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        if (Array.isArray(v) ? v.length : v) n.set(k, Array.isArray(v) ? v.join(',') : v);
+        else n.delete(k);
+        return n;
+      },
+      { replace: true },
+    );
+  const toggle = (k, cur, v) => setParam(k, cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]);
+  const clearAll = () =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        FILTER_KEYS.forEach((k) => n.delete(k));
+        return n;
+      },
+      { replace: true },
+    );
   const [collapsed, setCollapsed] = useState({});
   // per-topic open state; undefined → default (closed, or open when a search hits inside it)
   const [openTopics, setOpenTopics] = useState({});
   const q = query.trim().toLowerCase();
-  const filtering = !!q || onlyUnsolved || onlyViz;
+  const probFiltering = fStatus.length > 0 || fDiff.length > 0 || !!fCompany;
+  const filtering = !!q || probFiltering || fHas.length > 0;
   const currentId = recommendations(progress).current?.id;
 
   const totals = useMemo(
@@ -87,6 +124,22 @@ export default function ContentsPage() {
     [],
   );
 
+  // A problem matches when it is in any picked status (Missed = mistakeQuestions: a failed submission, a wrong pattern guess
+  // or the solution viewed before solving; it can overlap Attempted/Solved), any picked difficulty and the picked company.
+  const { qMatch, counts } = useMemo(() => {
+    const missed = new Set(mistakeQuestions(progress).map((x) => x.id));
+    const statusIs = (x, s) => (s === 'missed' ? missed.has(x.id) : (['solved', 'attempted'].includes(progress.questions[x.id]?.status) ? progress.questions[x.id].status : 'todo') === s);
+    const count = (f) => allQuestions.filter(f).length;
+    return {
+      qMatch: (x) => (!fStatus.length || fStatus.some((s) => statusIs(x, s))) && (!fDiff.length || fDiff.includes(x.difficulty.toLowerCase())) && (!fCompany || !!COMPANIES_OF.get(x.id)?.has(fCompany)),
+      counts: {
+        status: Object.fromEntries(STATUS.map(([s]) => [s, count((x) => statusIs(x, s))])),
+        diff: Object.fromEntries(DIFFS.map(([d]) => [d, count((x) => x.difficulty.toLowerCase() === d)])),
+        has: { anim: topics.filter(topicHasAnim).length, lesson: topics.filter(topicHasLesson).length },
+      },
+    };
+  }, [progress, fStatus.join(), fDiff.join(), fCompany]);
+
   // stage id → visible topic views ({ topic, sections, patterns, questions, deep })
   const views = useMemo(() => {
     const out = new Map();
@@ -94,17 +147,13 @@ export default function ContentsPage() {
       const stageHit = !!q && has(st.title, q);
       const list = [];
       for (const t of st.topics) {
-        const tp = progress.topics[t.id] || {};
-        const read = (i) => tp.lessonCompleted || i < (tp.maxSectionIndex || 0);
+        if (fHas.includes('anim') && !topicHasAnim(t)) continue;
+        if (fHas.includes('lesson') && !topicHasLesson(t)) continue;
         const topicHit = !q || stageHit || [t.title, t.description, t.category].some((s) => has(s, q));
         let sections = t.lesson.sections.map((_, i) => i);
         let patterns = t.patterns;
         let questions = t.questions;
-        if (onlyUnsolved) {
-          sections = sections.filter((i) => !read(i));
-          questions = questions.filter((x) => progress.questions[x.id]?.status !== 'solved');
-        }
-        if (onlyViz) patterns = patterns.filter(hasVisual);
+        if (fHas.includes('anim')) patterns = patterns.filter(hasVisual);
         let deep = false;
         if (q && !topicHit) {
           sections = sections.filter((i) => has(t.lesson.sections[i].title, q));
@@ -112,15 +161,15 @@ export default function ContentsPage() {
           questions = questions.filter((x) => has(x.title, q) || (x.tags || []).some((g) => has(g, q)));
           deep = true;
         }
-        if (onlyViz && !patterns.length) continue;
-        if (onlyUnsolved && tp.lessonCompleted && !questions.length) continue;
+        questions = questions.filter(qMatch);
+        if (probFiltering && !questions.length) continue; // topics with no matching problem hide
         if (q && !topicHit && !sections.length && !patterns.length && !questions.length) continue;
         list.push({ topic: t, sections, patterns, questions, deep });
       }
       if (list.length) out.set(st.id, list);
     }
     return out;
-  }, [progress, q, onlyUnsolved, onlyViz]);
+  }, [progress, q, qMatch, probFiltering, fHas.join()]);
 
   // deep links: /contents#stage-<id>
   useEffect(() => {
@@ -136,7 +185,16 @@ export default function ContentsPage() {
     setCollapsed(Object.fromEntries(stages.map((s) => [s.id, !open])));
     setOpenTopics(Object.fromEntries(topics.map((t) => [t.id, open])));
   };
-  const shownTopics = [...views.values()].reduce((a, l) => a + l.length, 0);
+  const shown = [...views.values()].flat();
+  const shownProblems = shown.reduce((a, v) => a + v.questions.length, 0);
+  const label = (opts, v) => opts.find(([id]) => id === v)[1];
+  const active = [
+    ...(query.trim() ? [['q', `“${query.trim()}”`, () => setParam('q', '')]] : []),
+    ...fStatus.map((v) => [`s-${v}`, label(STATUS, v), () => toggle('status', fStatus, v)]),
+    ...fDiff.map((v) => [`d-${v}`, label(DIFFS, v), () => toggle('diff', fDiff, v)]),
+    ...(fCompany ? [['co', companyById[fCompany].name, () => setParam('company', '')]] : []),
+    ...fHas.map((v) => [`h-${v}`, `Has ${label(HAS, v).toLowerCase()}`, () => toggle('has', fHas, v)]),
+  ];
 
   return (
     <div className="page cx">
@@ -172,29 +230,61 @@ export default function ContentsPage() {
             <b>{n}</b> {l}
           </span>
         ))}
-        {filtering && (
-          <span className="cx-tot-hit" aria-live="polite">
-            {q ? `filter “${query.trim()}” · ` : 'filtered · '}
-            {shownTopics} topic{shownTopics === 1 ? '' : 's'}
-          </span>
-        )}
       </div>
 
       <CoachTip id="page:contents" title="Find anything.">
-        Search filters every stage, topic, lesson step, pattern and question below. Press <kbd className="kbd">⌘</kbd>/<kbd className="kbd">Ctrl</kbd> <kbd className="kbd">K</kbd> anywhere to jump straight to one.
+        Search and filter every stage, topic, lesson step, pattern and problem below; the link keeps your filters. Press <kbd className="kbd">⌘</kbd>/<kbd className="kbd">Ctrl</kbd> <kbd className="kbd">K</kbd> anywhere to jump straight to one.
       </CoachTip>
 
-      <div data-guide="cx-search" className="cx-toolbar rise" style={{ '--i': 2 }}>
-        <label className="search-in cx-search">
+      <div data-guide="cx-filters" className="cx-filters rise" style={{ '--i': 2 }} role="search" aria-label="Filter the contents">
+        <label className="search-in">
           <Search aria-hidden="true" />
-          <input className="input" type="search" placeholder="Search topics, lesson steps, patterns, questions…" aria-label="Search the contents" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="input" type="search" placeholder="Search topics, lesson steps, patterns, questions…" aria-label="Search the contents" value={query} onChange={(e) => setParam('q', e.target.value)} />
         </label>
-        <button type="button" className="chip" aria-pressed={onlyUnsolved} onClick={() => setOnlyUnsolved((v) => !v)}>
-          <Check aria-hidden="true" /> Only unsolved
-        </button>
-        <button type="button" className="chip" aria-pressed={onlyViz} onClick={() => setOnlyViz((v) => !v)}>
-          <PlayCircle aria-hidden="true" /> Only with visualisations
-        </button>
+        <ChipRow id="cx-f-status" title="Status" opts={STATUS} on={fStatus} counts={counts.status} onToggle={(v) => toggle('status', fStatus, v)} />
+        <ChipRow
+          id="cx-f-diff"
+          title="Difficulty"
+          opts={DIFFS}
+          on={fDiff}
+          counts={counts.diff}
+          onToggle={(v) => toggle('diff', fDiff, v)}
+          lead={(v) => (
+            <span className={DIFF_CLS[label(DIFFS, v)]} aria-hidden="true">
+              {DIFF_LETTER[label(DIFFS, v)]}
+            </span>
+          )}
+        />
+        <div className="cx-frow">
+          <label className="cx-flabel" htmlFor="cx-f-company">
+            Company
+          </label>
+          <select id="cx-f-company" className="select cx-sel" value={fCompany} onChange={(e) => setParam('company', e.target.value)}>
+            <option value="">Any company</option>
+            {COMPANY_OPTIONS.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <ChipRow id="cx-f-has" title="Has" opts={HAS} on={fHas} counts={counts.has} unit="topics" onToggle={(v) => toggle('has', fHas, v)} />
+        <div className="cx-active">
+          <span className="cx-active-n" role="status">
+            <b>{shownProblems}</b> problem{shownProblems === 1 ? '' : 's'} · <b>{shown.length}</b> topic{shown.length === 1 ? '' : 's'}
+            {filtering ? ' match' : ''}
+          </span>
+          {active.map(([k, l, rm]) => (
+            <button key={k} type="button" className="chip cx-rm" onClick={rm} aria-label={`Remove filter ${l}`}>
+              {l} <X aria-hidden="true" />
+            </button>
+          ))}
+          {active.length > 0 && (
+            <button type="button" className="btn btn--ghost btn--sm" onClick={clearAll}>
+              Clear all
+            </button>
+          )}
+        </div>
       </div>
 
       <div data-guide="cx-list" className="cx-list">
@@ -244,6 +334,7 @@ export default function ContentsPage() {
                     key={v.topic.id}
                     view={v}
                     q={q}
+                    filtering={filtering}
                     current={v.topic.id === currentId}
                     open={openTopics[v.topic.id] ?? v.deep}
                     onToggle={(o) => setOpenTopics((s) => ({ ...s, [v.topic.id]: o }))}
@@ -253,9 +344,26 @@ export default function ContentsPage() {
             </section>
           );
         })}
-        {filtering && !views.size && <p className="cx-empty">Nothing matches. Try another word or turn off the toggles.</p>}
+        {filtering && !views.size && <p className="cx-nohit">Nothing matches. Try another word or remove a filter.</p>}
       </div>
 
+    </div>
+  );
+}
+
+/** One labelled row of toggle chips, each with its count. */
+function ChipRow({ id, title, opts, on, counts, onToggle, lead, unit = 'problems' }) {
+  return (
+    <div className="cx-frow" role="group" aria-labelledby={id}>
+      <span className="cx-flabel" id={id}>
+        {title}
+      </span>
+      {opts.map(([v, l]) => (
+        <button key={v} type="button" className="chip" aria-pressed={on.includes(v)} onClick={() => onToggle(v)} aria-label={`${l}, ${counts[v]} ${unit}`}>
+          {lead?.(v)}
+          {l} <span className="cx-n">{counts[v]}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -274,7 +382,7 @@ function Collapse({ open, className, children }) {
   );
 }
 
-function TopicEntry({ view, q, current, open, onToggle }) {
+function TopicEntry({ view, q, filtering, current, open, onToggle }) {
   const { progress } = useProgress();
   const { topic: t, sections, patterns, questions } = view;
   const status = topicStatus(t, progress);
@@ -304,6 +412,16 @@ function TopicEntry({ view, q, current, open, onToggle }) {
             {animated ? ' · ▶ animated' : ''}
             {status === 'locked' ? ' · locked' : ''}
           </small>
+          {filtering && (
+            <span className="cx-hit">
+              {questions.length} of {t.questions.length} match
+              {['Easy', 'Medium', 'Hard'].map((d) => (
+                <span key={d} className={DIFF_CLS[d]}>
+                  {DIFF_LETTER[d]} {questions.filter((x) => x.difficulty === d).length}
+                </span>
+              ))}
+            </span>
+          )}
         </span>
         <span className="cx-mini" style={{ '--c': uvTone ? 'var(--uv)' : undefined }} role="img" aria-label={`${s.mastery}% mastery`}>
           {Array.from({ length: cells }, (_, i) => (

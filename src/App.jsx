@@ -25,6 +25,8 @@ const ContentsPage = lazy(() => import('./pages/ContentsPage.jsx'));
 const ToolsPage = lazy(() => import('./pages/ToolsPage.jsx'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
 const AchievementsPage = lazy(() => import('./pages/AchievementsPage.jsx'));
+const CorePage = lazy(() => import('./pages/CorePage.jsx'));
+const CoreModulePage = lazy(() => import('./pages/CoreModulePage.jsx'));
 
 const Loading = () => <div className="page muted small">Loading…</div>;
 
@@ -48,6 +50,8 @@ export default function App() {
                   <Route path="topic/:topicId/q/:questionId" element={<QuestionPage />} />
                   <Route path="patterns" element={<PatternsPage />} />
                   <Route path="visualize" element={<VisualizePage />} />
+                  <Route path="core" element={<CorePage />} />
+                  <Route path="core/:moduleId" element={<CoreModulePage />} />
                   <Route path="finder" element={<PatternFinderPage />} />
                   <Route path="questions" element={<QuestionsPage />} />
                   <Route path="companies" element={<CompaniesIndex />} />

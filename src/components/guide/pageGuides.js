@@ -88,7 +88,7 @@ export const PAGE_GUIDES = [
     match: (path) => path.startsWith('/contents'),
     items: [
       { target: 'cx-totals', file: D + 'ContentsPage.jsx', title: 'What is inside', text: 'How many stages, topics, lesson steps, checkpoints, patterns and problems the course has.' },
-      { target: 'cx-search', file: D + 'ContentsPage.jsx', title: 'Search and filter', text: 'Filter everything by a word, or show only unsolved problems or topics with animations.' },
+      { target: 'cx-filters', file: D + 'ContentsPage.jsx', title: 'Search and filter', text: 'Search by a word, then narrow problems by status (to do, attempted, missed, solved), difficulty and company, or keep topics that have an animation or a lesson. Each active filter shows as a chip you can remove; the link keeps your filters.' },
       { target: 'cx-list', file: D + 'ContentsPage.jsx', title: 'Stages and topics', text: 'Open a stage to see its topics; each topic opens to its lesson steps and problems.' },
     ],
   },
@@ -115,10 +115,10 @@ export const PAGE_GUIDES = [
     title: 'Patterns',
     match: (path) => path.startsWith('/patterns'),
     items: [
-      { target: 'pt-hero', file: D + 'PatternsPage.jsx', title: 'What a pattern is', text: 'A reusable way of solving a family of problems, spotted from signals in the problem. The stats show how many there are, how many you have practised and how often you spot the right one first.' },
-      { target: 'pt-sky', file: D + 'PatternsPage.jsx', title: 'Skyline', text: 'Every pattern as a tower lit by how much you have practised it.' },
-      { target: 'pt-filter', file: D + 'PatternsPage.jsx', title: 'Filter', text: 'Search by name or by a clue in the problem text (“at most k”, “sorted”), or pick a category.' },
-      { target: 'pt-grid', file: D + 'PatternsPage.jsx', title: 'Pattern cards', text: 'Each card shows the summary, signals, your solved meter and a few problems; “Template, not-when & all problems” opens the full sheet.' },
+      { target: 'pt-head', file: D + 'PatternsPage.jsx', title: 'What a pattern is', text: 'A reusable way of solving a family of problems, spotted from clues in the problem text. The stats show how many there are and how many you have practised; the Pattern Finder asks you questions to pick one.' },
+      { target: 'pt-rail', file: D + 'PatternsPage.jsx', title: 'Topics', text: 'Every topic, grouped by stage, with its number of patterns. Pick one to show only its patterns, or All patterns.' },
+      { target: 'pt-search', file: D + 'PatternsPage.jsx', title: 'Search', text: 'Search by name, summary, topic or a clue in the problem text (“at most k”, “sorted”).' },
+      { target: 'pt-list', file: D + 'PatternsPage.jsx', title: 'Pattern rows', text: 'One row per pattern with two clues and your solved count. Open a row for what it does, all clues and its problems; Template shows why it exists, when not to use it, the code and the mistakes.' },
     ],
   },
   {
@@ -170,6 +170,28 @@ export const PAGE_GUIDES = [
       { target: 'cmp-hero', file: D + 'CompaniesPage.jsx', title: 'Interview targets', text: 'Questions grouped by the companies that ask them, with how strong the evidence is.' },
       { target: 'cmp-evidence', file: D + 'CompaniesPage.jsx', title: 'Evidence levels', text: 'How sure the source is that a company asks a question.' },
       { target: 'cmp-all', file: D + 'CompaniesPage.jsx', title: 'Pick a company', text: 'Each card shows your solved count; open one for its question list.' },
+    ],
+  },
+  {
+    id: 'core-module',
+    title: 'A JS Core module',
+    match: (path) => /^\/core\/[^/]+/.test(path),
+    items: [
+      { target: 'core-lesson', file: D + 'CoreModulePage.jsx', title: 'The idea', text: 'A short lesson on how the engine handles it, from your notes and MDN.' },
+      { target: 'core-engine', file: D + 'CoreModulePage.jsx', title: 'Engine room', text: 'Each snippet runs for real and is replayed step by step: the call stack, memory, Web APIs, the microtask and task queues, and the console. Edit any snippet, or paste your own.' },
+      { target: 'core-mode', file: 'src/components/core/EngineRoom.jsx', title: 'Predict & play', text: 'Write what you think the console prints, then watch the run check it line by line. It stops on the step where your answer breaks.' },
+      { target: 'core-drills', file: D + 'CoreModulePage.jsx', title: 'Predict the output', text: 'Interview-style questions. Each answer is played in the engine; solved ones are remembered.' },
+    ],
+  },
+  {
+    id: 'core',
+    title: 'JS Core',
+    match: (path) => path === '/core',
+    items: [
+      { target: 'core-tabs', file: D + 'CorePage.jsx', title: 'Four tabs', text: 'Concepts (22 modules in 5 tracks), Weird parts, the Engine playground for any code, and the Coercion lab.' },
+      { title: 'Concepts', text: 'Each track is a metro line and each module a station: filled when done, ringed for your next one. “your notes” marks modules from your Weird Parts notes; the count shows drills solved.' },
+      { title: 'Weird parts', text: 'Predict what each snippet prints, then watch the engine run it against your answer.' },
+      { title: 'Coercion lab', text: 'Type any expression to see every conversion, linked to the spec, or step through it value by value. Below: the == table, a conversions table and a true-or-false quiz.' },
     ],
   },
   {
