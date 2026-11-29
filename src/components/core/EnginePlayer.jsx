@@ -70,8 +70,9 @@ export default function EnginePlayer({ code, trace, notes, guess = null, onCheck
   const [mode, setMode] = useState(() => (steps.some((st) => LOOPY.has(st.kind)) ? 'loop' : scene ? 'scene' : 'board'));
   // Event loop → the factory floor; Context → the office (execution contexts and environments); Board → the plain board
   const narrow = useSyncExternalStore(onNarrow, isNarrow, () => false);
-  const worlds = useMemo(() => (mode === 'loop' ? factoryWorlds(steps, output) : mode === 'scene' ? officeWorlds(steps, output, narrow) : null), [mode, steps, output, narrow]);
-  const tall = mode === 'scene' && narrow && worlds?.[0]?.box;
+  const worlds = useMemo(() => (mode === 'loop' ? factoryWorlds(steps, output, narrow) : mode === 'scene' ? officeWorlds(steps, output, narrow) : null), [mode, steps, output, narrow]);
+  const w0 = narrow && worlds?.[0];
+  const tall = w0 && (w0.frame || [w0.box[2] - w0.box[0], w0.box[3] - w0.box[1]]); // the stage's shape on a phone
   const [watching, setWatching] = useState(false);
   const reported = useRef(null);
   const strip = useRef(null);
@@ -224,7 +225,7 @@ export default function EnginePlayer({ code, trace, notes, guess = null, onCheck
       </div>
 
       <div className={`cx-pmain${showCode ? ' has-code' : ''}`}>
-      <div className={`cx-stagebox${failed ? ' is-fail' : verdictShown && check?.ok ? ' is-pass' : ''}${flash ? ' is-new' : ''}`} style={tall ? { aspectRatio: `${tall[2] - tall[0]} / ${tall[3] - tall[1]}`, minHeight: 0 } : undefined} tabIndex={0} aria-label="3D stage: arrow keys step, space plays">
+      <div className={`cx-stagebox${failed ? ' is-fail' : verdictShown && check?.ok ? ' is-pass' : ''}${flash ? ' is-new' : ''}`} style={tall ? { aspectRatio: `${tall[0]} / ${tall[1]}`, minHeight: 0 } : undefined} tabIndex={0} aria-label="3D stage: arrow keys step, space plays">
         <IsoStage
           step={s}
           output={output}

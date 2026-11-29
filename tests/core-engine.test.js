@@ -248,6 +248,11 @@ test('the Event loop view (factory): every snippet makes sound worlds, callbacks
       if (!(arm.ang >= last)) bad.push(`${code.slice(0, 30)} step ${i}: arm turned back`);
       last = arm.ang;
     });
+    // a phone: every step gets its own frame, narrow enough to read (≥ ~0.45 on a 330px stage), on a capped stage shape
+    factoryWorlds(t.steps, t.output, true).forEach((w, i) => {
+      if (!w.box.every(Number.isFinite) || w.box[2] - w.box[0] > 700) bad.push(`narrow ${code.slice(0, 30)} step ${i}: box ${Math.round(w.box[2] - w.box[0])} wide`);
+      if (!(w.frame[1] > 0 && w.frame[1] <= 1.6)) bad.push(`narrow ${code.slice(0, 30)}: stage shape ${w.frame}`);
+    });
   }
   assert.deepEqual(bad.slice(0, 10), []);
   // the event-loop classic: C and D slide from the chute into the tube under the key they waited with

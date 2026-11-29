@@ -50,11 +50,18 @@ function dial(fx, cy, cz, r, frac, label) {
   return s;
 }
 // a name plate: the concept in bold, the metaphor (or what the loop is doing) under it
-function tag(x, y, z, t1, t2, color, dx, dy) {
-  const p = P(x, y, z);
+// a name plate's screen rect [x0, y0, x1, y1]: drawn by tag(), framed by the phone camera (focus)
+const tagRect = ({ at, t1, dx, dy }, t2) => {
+  const p = P(...at);
   const w = Math.max(26 + t1.length * 10.2, 26 + t2.length * 8);
-  const cx = p[0] + dx;
-  const cy = p[1] + dy;
+  return [p[0] + dx - w / 2, p[1] + dy - 24, p[0] + dx + w / 2, p[1] + dy + 24];
+};
+function tag(g, t2 = g.t2) {
+  const [x0, y0, x1] = tagRect(g, t2);
+  const w = x1 - x0;
+  const cx = (x0 + x1) / 2;
+  const cy = y0 + 24;
+  const { t1, color } = g;
   return `<g class="iso-tag"><rect class="bg" x="${f1(cx - w / 2)}" y="${f1(cy - 24)}" width="${f1(w)}" height="48" rx="9"/><rect x="${f1(cx - w / 2)}" y="${f1(cy - 24)}" width="6" height="48" rx="3" fill="var(--${color})"/><text class="t1" x="${f1(cx + 3)}" y="${f1(cy - 8)}" text-anchor="middle" dominant-baseline="central">${esc(t1)}</text><text class="t2" x="${f1(cx + 3)}" y="${f1(cy + 11)}" text-anchor="middle" dominant-baseline="central">${esc(t2)}</text></g>`;
 }
 
@@ -80,6 +87,13 @@ const slot = (zone, i) => {
 // stations the arm looks at; forward = increasing angle
 const ST = { stack: { a: 225, pt: T, r: 2.3 }, micro: { a: 271, pt: [12.2, 4.1], r: 2.4 }, api: { a: 337, pt: [18.7, 9.2], r: 2.6 }, task: { a: 485, pt: [6.6, 19.7], r: 2.0 } };
 const STATION = { done: 'micro', drain: 'micro', micro: 'micro', due: 'api', task: 'task', end: 'stack' };
+const TAGS = {
+  stack: { at: [T[0], T[1], 0], t1: 'CALL STACK', t2: 'glass tube · newest on top', color: 'uv', dx: -150, dy: -60 },
+  micro: { at: [CH[1], CH[2], 1.6], t1: 'MICROTASK QUEUE', t2: 'express chute · goes first', color: 'volt', dx: 70, dy: -50 },
+  api: { at: [20.4, 6.8, 0], t1: 'WEB APIs', t2: 'timer press', color: 'acid', dx: 70, dy: 40 },
+  task: { at: [13.4, 20.9, 0], t1: 'TASK QUEUE', t2: 'long conveyor · one at a time', color: 'ice', dx: 0, dy: 34 },
+  loop: { at: [C[0], C[1], 0], t1: 'EVENT LOOP', t2: '', color: 'plasma', dx: 0, dy: 46 },
+};
 const SAYS = {
   stack: 'checks the stack → busy, waits',
   micro: 'takes ALL microtasks, one by one',
@@ -132,8 +146,38 @@ const BOX = (() => {
   return [Math.min(...xs) - 40, Math.min(...ys) - 70, Math.max(...xs) + 120, Math.max(...ys) + 30]; // headroom: the step chip sits top-left
 })();
 
-/** one world per step: { blocks, links: [], callouts, box }. The arm rides along as block 'arm' (no size: not drawn as a box) */
-export function factoryWorlds(steps, output = []) {
+// a phone's camera: frame only what this step is about (the tube, the arm, the station it works, every pill), so the
+// words stay readable; the stage glides between frames. Wide screens keep BOX, the whole floor.
+function focus(zone, loop, callouts, blocks) {
+  let b = [1e9, 1e9, -1e9, -1e9];
+  const add = (r) => (b = [Math.min(b[0], r[0]), Math.min(b[1], r[1]), Math.max(b[2], r[2]), Math.max(b[3], r[3])]);
+  const pt = (q) => add([...P(...q), ...P(...q)]);
+  pt([C[0], C[1], AZ]);
+  add(tagRect(TAGS.loop, SAYS[loop] || SAYS.stack));
+  if (zone === 'stack') [[T[0] - 2.2, T[1] - 2.2, TH + 3.4], [T[0] + 2.2, T[1] + 2.2, 0], [T[0] - 2.2, T[1] + 2.2, 0], [T[0] + 2.2, T[1] - 2.2, 0]].forEach(pt);
+  else {
+    const st = ST[zone];
+    [[st.pt[0] - st.r, st.pt[1] - st.r, 0], [st.pt[0] + st.r, st.pt[1] + st.r, 0], [st.pt[0] + st.r, st.pt[1] - st.r, 2], [st.pt[0] - st.r, st.pt[1] + st.r, 0]].forEach(pt);
+    for (let i = 0; i < SLOTS[zone]; i++) {
+      const [x, y, z] = slot(zone, i);
+      [[x, y, z + 1.25], [x + CUBE, y + CUBE, z]].forEach(pt);
+    }
+  }
+  add(tagRect(TAGS[zone], TAGS[zone].t2));
+  for (const c of callouts) {
+    const a = blocks.find((o) => o.key === c.at);
+    if (a.zone !== zone) continue;
+    const p = P(a.x + a.w / 2, a.y + a.d / 2, a.z + a.h);
+    const w = 20 + Math.min(34, c.text.length) * 8.2;
+    add([p[0] + c.dx - w / 2, p[1] + c.dy - 14, p[0] + c.dx + w / 2, p[1]]);
+  }
+  const w = b[2] - b[0] + 20;
+  return [b[0] - 10, b[1] - 0.45 * w, b[2] + 10, b[3] + 0.32 * w]; // room for the step chip and the nav buttons, which keep their css px at any zoom
+}
+
+/** one world per step: { blocks, links: [], callouts, box }. The arm rides along as block 'arm' (no size: not drawn as a box).
+ *  narrow (a phone): each world's box frames only that step (focus), and `frame` is the largest box, the stage's shape */
+export function factoryWorlds(steps, output = [], narrow = false) {
   const ident = new Map(); // queue key → callback identity (a timer and the task it becomes share one)
   const tops = new Map();
   const frameOf = new Map(); // frame id → the callback it runs
@@ -195,16 +239,17 @@ export function factoryWorlds(steps, output = []) {
       const name = String(f.name).replace(/\(\)$/, '');
       const global = f.tone === 'global';
       item(cb ? `cb-${cb.id}` : `st-${f.id}`, slot('stack', i), {
+        zone: 'stack',
         hatch: cb ? TINT[cb.face] : global ? 'uv' : 'plasma',
         face: cb ? cb.face : global ? 'script' : 'call',
         top: i === 0 && s.stack.length > SLOTS.stack ? `+${s.stack.length - SLOTS.stack + 1}` : global ? 'main' : cb && name === 'anonymous' ? cb.top : name,
         hot: i === frames.length - 1,
       });
     });
-    if (carried) item(`cb-${carried.id}`, TOP, { shadow: false, hatch: TINT[carried.face], face: carried.face, top: carried.top, hot: true });
+    if (carried) item(`cb-${carried.id}`, TOP, { zone: 'stack', shadow: false, hatch: TINT[carried.face], face: carried.face, top: carried.top, hot: true });
     const lane = (zone, list, face, hatch) => {
       const shown = list.slice(0, SLOTS[zone]);
-      shown.forEach(([k, label], i) => item(`cb-${idOf(k)}`, slot(zone, i), { face: isTick(label) ? 'tick' : face, hatch: isTick(label) ? TINT.tick : hatch, top: topOf(k, label) }));
+      shown.forEach(([k, label], i) => item(`cb-${idOf(k)}`, slot(zone, i), { zone, face: isTick(label) ? 'tick' : face, hatch: isTick(label) ? TINT.tick : hatch, top: topOf(k, label) }));
       if (list.length > shown.length) callouts.push({ key: `more-${zone}`, at: blocks[blocks.length - 1].key, dx: 0, dy: -58, up: true, text: `+${list.length - shown.length} more waiting` });
     };
     lane('micro', s.micro, 'micro', 'volt');
@@ -226,9 +271,17 @@ export function factoryWorlds(steps, output = []) {
     if (say?.at) callouts.push({ key: 'say', dx: 0, dy: -64, up: true, ...say });
 
     const idle = !s.stack.length && !s.micro.length && !s.tasks.length && !s.apis.length && !carried;
-    blocks.push({ key: 'arm', ang, dial, timer: s.apis[0] ? /(\d+) ms$/.exec(s.apis[0][1])?.[1] ?? null : null, loop: idle ? 'idle' : station });
-    worlds.push({ blocks, links: [], callouts, box: BOX });
+    const loop = idle ? 'idle' : station;
+    blocks.push({ key: 'arm', ang, dial, timer: s.apis[0] ? /(\d+) ms$/.exec(s.apis[0][1])?.[1] ?? null : null, loop });
+    // a phone frames the zone this step's pill is about (else where the arm looks): the tube or one station
+    const zone = blocks.find((o) => o.key === say?.at)?.zone || (station === 'stack' || loop === 'idle' ? 'stack' : station);
+    worlds.push({ blocks, links: [], callouts, box: narrow ? focus(zone, loop, callouts, blocks) : BOX });
     prev = s;
+  }
+  if (narrow) {
+    // the stage's shape: tall enough for the tallest frame, so the width always sets the zoom
+    const frame = [1, Math.min(1.6, Math.max(...worlds.map((w) => (w.box[3] - w.box[1]) / (w.box[2] - w.box[0]))))]; // capped: a taller frame zooms out instead
+    for (const w of worlds) w.frame = frame;
   }
   return worlds;
 }
@@ -271,11 +324,7 @@ export function drawFactory(id, map, links, view) {
   const tp = P(tip[0], tip[1], AZ);
   s += `<circle cx="${f1(j[0])}" cy="${f1(j[1])}" r="8" fill="var(--iso-top)" stroke="var(--iso-edge)" stroke-width="2"/><circle cx="${f1(tp[0])}" cy="${f1(tp[1])}" r="6" fill="var(--acid)" stroke="var(--iso-edge)" stroke-width="2"/>`;
   // name plates
-  s += tag(T[0], T[1], 0, 'CALL STACK', 'glass tube · newest on top', 'uv', -150, -60);
-  s += tag(CH[1], CH[2], 1.6, 'MICROTASK QUEUE', 'express chute · goes first', 'volt', 70, -50);
-  s += tag(20.4, 6.8, 0, 'WEB APIs', 'timer press', 'acid', 70, 40);
-  s += tag(13.4, 20.9, 0, 'TASK QUEUE', 'long conveyor · one at a time', 'ice', 0, 34);
-  s += tag(C[0], C[1], 0, 'EVENT LOOP', SAYS[arm.loop] || SAYS.stack, 'plasma', 0, 46);
+  for (const [k, g] of Object.entries(TAGS)) s += tag(g, k === 'loop' ? SAYS[arm.loop] || SAYS.stack : g.t2);
   for (const o of map.values()) {
     if (!o.at || o.op <= 0.01) continue;
     const a = map.get(o.at);
