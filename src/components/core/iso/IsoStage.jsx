@@ -9,7 +9,7 @@ import { draw, layout, viewOf } from './iso.js';
  * Other worlds (the Visualizer): pass `world` ({ blocks, links, callouts, box? }) instead of a step, with its own
  * `render` (same signature as iso.js draw), tween length `dur` (ms) and `className`.
  */
-const NUM = ['x', 'y', 'z', 'w', 'd', 'h', 'op', 'dx', 'dy'];
+const NUM = ['x', 'y', 'z', 'w', 'd', 'h', 'op', 'dx', 'dy', 'ang', 'dial']; // ang, dial: the event loop's arm (factory.js)
 const ease = (t) => 1 - (1 - t) ** 3;
 
 export default function IsoStage({ step, output, mode = 'board', bad = false, label, world: given, render = draw, dur: ms = 620, className = 'cx-iso' }) {

@@ -12,7 +12,7 @@ import '../styles/core.css';
 /** One JS Core module (/core/:moduleId): the lesson, its Engine room presets, drills, and MDN sources. */
 const LAB_FOR = { coercion: '[] == ![]', equality: 'null == undefined' };
 // modules whose runs start in the Scene view (design/js-core-v2: S2 for scope, closures, the event loop and this)
-const SCENE = new Set(['scope', 'closures', 'this', 'call-apply-bind', 'callbacks', 'curry-debounce', 'event-loop', 'promises', 'async-await', 'memory']);
+const SCENE = new Set(['execution-context', 'hoisting', 'strict-iife', 'generators', 'scope','closures', 'this', 'call-apply-bind', 'callbacks', 'curry-debounce', 'event-loop', 'promises', 'async-await', 'memory']);
 
 export default function CoreModulePage() {
   const { moduleId } = useParams();

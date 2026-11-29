@@ -16,7 +16,8 @@ const str = (v) => (v === null ? 'null' : v === undefined ? '' : typeof v === 'o
 // wide enough for its top text (iso.js clips tops at 3 chars per unit, 13 px mono when longer than 3)
 const topW = (s, min = CELL, max = 5.2) => clamp(String(s).length / 3 + 0.4, min, max);
 // wide enough for a face label (iso.js clips faces at 2.9 chars per unit)
-const faceW = (s) => clamp(String(s).length / 2.8 + 0.5, 1.6, 9);
+// how long a plate must be for its name on the side face (13.5px mono labels, about 2.3 characters per world unit)
+const faceW = (s) => clamp(String(s).length / 2.25 + 0.8, 1.6, 26);
 
 /** a cell / node state (stepSchema STATES) as block colours */
 function look(state) {
@@ -65,7 +66,7 @@ function arrayPart(p, pk, { bars }) {
     B.push({ key: `${pk}:name`, x: 0, y: CELL + GAP - 0.8, z: 0, w, d: 0.8, h: TILE, floor: true, hatch: 'acid', face: label });
     x0 = w + 0.3;
   }
-  if (!values.length) B.push({ key: `${pk}:empty`, x: x0, y: 0, z: 0, w: 2.4, d: CELL + GAP, h: TILE, floor: true, hatch: 'uv', face: 'empty', fade: 0.7 });
+  if (!values.length) B.push({ key: `${pk}:empty`, x: x0, y: 0, z: 0, w: Math.max(2.4, faceW('empty')), d: CELL + GAP, h: TILE, floor: true, hatch: 'uv', face: 'empty', fade: 0.7 });
   const ROW = unit ? Infinity : 22; // wrap a long row (bars never wrap: at most 16)
   const pitch = CELL + GAP + 1.2; // room so a row's cubes never hide the index faces of the row behind
   let x = x0;
@@ -101,7 +102,8 @@ function stackPart(p, pk) {
   const shown = vals.slice(-9);
   const off = vals.length - shown.length;
   const w = clamp(Math.max(3, ...shown.map((v) => str(v).length + (off ? 4 : 0))) / 2.8 + 0.6, 2.6, 6);
-  const B = [{ key: `${pk}:base`, x: 0, y: 0, z: 0, w: w + 0.8, d: 2.8, h: TILE, floor: true, hatch: 'uv', face: `${p.label || 'stack'}${vals.length ? '' : ' · empty'}` }];
+  const name = `${p.label || 'stack'}${vals.length ? '' : ' · empty'}`;
+  const B = [{ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(w + 0.8, faceW(name)), d: 2.8, h: TILE, floor: true, hatch: 'uv', face: name }];
   shown.forEach((v, k) => {
     const top = k === shown.length - 1;
     B.push({ key: `${pk}:s${off + k}`, x: 0.4, y: 0.4, z: TILE + k * 0.66, w, d: 2, h: 0.6, hatch: 'uv', face: `${k === 0 && off ? `+${off} … ` : ''}${str(v)}`, top: top ? str(v) : '', hot: top, shadow: true });
@@ -124,7 +126,7 @@ function queuePart(p, pk) {
     x += cw + GAP;
     return c;
   });
-  B.push({ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(x + 0.2, faceW(p.label || 'queue')), d: CELL + 0.8, h: TILE, floor: true, hatch: 'ice', face: `${p.label || 'queue'}${vals.length ? '' : ' · empty'}` }, ...cubes);
+  B.push({ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(x + 0.2, faceW(`${p.label || 'queue'}${vals.length ? '' : ' · empty'}`)), d: CELL + 0.8, h: TILE, floor: true, hatch: 'ice', face: `${p.label || 'queue'}${vals.length ? '' : ' · empty'}` }, ...cubes);
   if (cubes.length) C.push({ key: `${pk}:front`, at: cubes[0].key, dx: 0, dy: -40, text: 'front', cls: 'is-tag', up: true });
   if (cubes.length > 1) C.push({ key: `${pk}:back`, at: cubes.at(-1).key, dx: 0, dy: -40, text: vals.length > shown.length ? `back · +${vals.length - shown.length}` : 'back', cls: 'is-tag', up: true });
   return { blocks: B, links: [], callouts: C };
@@ -165,7 +167,7 @@ function listPart(p, pk) {
   let maxX = 3;
   for (const b of B) maxX = Math.max(maxX, b.x + b.w);
   const rows = Math.max(1, Math.ceil(n / PER));
-  B.unshift({ key: `${pk}:base`, x: 0, y: 0, z: 0, w: maxX + 0.4, d: (rows - 1) * pitch + CELL + 0.8, h: TILE, floor: true, hatch: 'volt', face: `${p.label || 'list'}${n ? '' : ' · empty'}` });
+  B.unshift({ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(maxX + 0.4, faceW(`${p.label || 'list'}${n ? '' : ' · empty'}`)), d: (rows - 1) * pitch + CELL + 0.8, h: TILE, floor: true, hatch: 'volt', face: `${p.label || 'list'}${n ? '' : ' · empty'}` });
   pointersOn(pk, pointers, cubes, B, C);
   return { blocks: B, links: L, callouts: C };
 }
@@ -224,7 +226,7 @@ function nodesPart(p, pk) {
   const ys0 = shown.length ? Math.min(...shown.map(cy)) - D / 2 - pad : 0;
   const w = shown.length ? Math.max(...shown.map(cx)) + NODE_MAX_W / 2 + pad - xs0 : 3;
   const d = shown.length ? Math.max(...shown.map(cy)) + D / 2 + pad - ys0 : 2;
-  B.unshift({ key: `${pk}:base`, x: xs0, y: ys0, z: 0, w: Math.max(w, faceW(p.label || '')), d, h: TILE, floor: true, hatch: 'plasma', face: `${p.label || ''}${visible.size ? '' : ' empty'}`.trim() });
+  B.unshift({ key: `${pk}:base`, x: xs0, y: ys0, z: 0, w: Math.max(w, faceW(`${p.label || ''}${visible.size ? '' : ' empty'}`.trim())), d, h: TILE, floor: true, hatch: 'plasma', face: `${p.label || ''}${visible.size ? '' : ' empty'}`.trim() });
   return { blocks: B, links: L, callouts: C };
 }
 
@@ -267,7 +269,7 @@ function intervalsPart(p, pk) {
   const tw = clamp(k * step - 0.15, 0.6, 1.4);
   const ty = 0.4 + items.length * 1.05 + 0.2;
   for (let t = min; t <= min + span; t += step) B.push({ key: `${pk}:tick${t}`, x: x0 + (t - min) * k - tw / 2, y: ty, z: TILE, w: tw, d: 0.7, h: 0.12, top: String(t), hatch: 'uv', fade: 0.8 });
-  B.unshift({ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(x0 + span * k + 1, faceW(p.label || '')), d: ty + 1.1, h: TILE, floor: true, hatch: 'acid', face: `${p.label || 'intervals'}${items.length ? '' : ' · none yet'}` });
+  B.unshift({ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(x0 + span * k + 1, faceW(`${p.label || 'intervals'}${items.length ? '' : ' · none yet'}`)), d: ty + 1.1, h: TILE, floor: true, hatch: 'acid', face: `${p.label || 'intervals'}${items.length ? '' : ' · none yet'}` });
   return { blocks: B, links: [], callouts: [] };
 }
 
@@ -444,9 +446,9 @@ export function drawPanels(id, map, links, view) {
   const rest = objs.filter((o) => !o.floor).sort((a, b) => depth(a) - depth(b) || a.z - b.z);
   const good = `<defs><pattern id="${id}-h-good" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="7" height="7" fill="color-mix(in srgb, var(--good) 24%, var(--iso-top))"/><rect width="3.2" height="7" fill="var(--good)"/></pattern></defs>`;
   let s = `${defs(id)}${good}<rect x="${f1(view[0] - 3000)}" y="${f1(view[1] - 3000)}" width="${f1(view[2] + 6000)}" height="${f1(view[3] + 6000)}" fill="url(#${id}-floor)"/>`;
-  for (const o of floor) s += block(o, id);
+  for (const o of floor) s += block({ ...o, fch: 2.3 }, id);
   for (const l of links) s += edge(l, map);
-  for (const o of rest) s += block(o, id);
+  for (const o of rest) s += block({ ...o, fch: 2.3 }, id);
   for (const o of map.values()) {
     if (!o.at || o.op <= 0.01) continue;
     const a = map.get(o.at);

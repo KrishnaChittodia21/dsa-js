@@ -106,7 +106,7 @@ function Concepts({ content, progress }) {
 }
 
 // categories whose runs start in the Scene view (closures drawn as lines to the environment they remember)
-const SCENE_CATS = new Set(['Scoping', 'Closures', 'Event loop', 'this', 'Promises']);
+const SCENE_CATS = new Set(['Hoisting', 'Scoping','Closures', 'Event loop', 'this', 'Promises']);
 function Weird({ content }) {
   const items = useMemo(() => content.WEIRD.map((w) => ({ key: `weird:${w.id}`, code: w.code, why: w.why, cat: w.cat })), [content]);
   return (

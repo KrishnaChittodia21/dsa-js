@@ -1639,6 +1639,7 @@ console.log((0.1 * 3).toFixed(2), 2 ** 53 + 1);`,
       { h: 'The short version', md: "The engine has one call stack and runs one piece of code to completion. Waiting is done by the **host** (browser or Node): timers, network and I/O run outside the engine. When they finish, the host puts a callback in a queue. The **event loop** moves callbacks from the queues onto the stack, but only when the stack is empty." },
       { h: 'Tasks and microtasks', md: "There are two kinds of queue:\n- **Task queue** (macrotasks): `setTimeout`, `setInterval`, I/O, UI events.\n- **Microtask queue**: promise reactions (`then`/`catch`/`finally`), `await` continuations, `queueMicrotask`.\nOne loop turn: run **one task** to completion → run **all** microtasks, including ones added meanwhile → (browser may render) → next task. The whole script is the first task." },
       { h: 'What setTimeout(fn, 0) means', md: "The delay is a **minimum**, not a promise. `fn` becomes a task once the time has passed, and runs only after the current code and every queued microtask have finished. A long synchronous loop delays every timer, and a microtask that keeps queueing microtasks can starve the task queue forever." },
+      { h: 'Node has one more queue', md: "Node adds `process.nextTick`. Its queue is emptied **before** the promise microtask queue, every time the stack empties. A nextTick queued from inside a promise callback waits until the promise queue is empty. Browsers have no `process`, so this applies only to Node." },
       { h: 'Predicting output', md: "1. Run all synchronous code (including promise executors and code before the first `await`).\n2. Drain microtasks in the order they were queued.\n3. Take the next due timer task, run it, then drain microtasks again.\nRepeat. Timers with shorter delays come first; equal delays run in the order they were set." },
     ],
     presets: [
@@ -1676,8 +1677,65 @@ const id = setInterval(() => {
 console.log('interval scheduled');`,
         notes: { 6: 'Clearing the interval stops further tasks being queued.' },
       },
+      {
+        title: 'Priority ladder: sync, await, then, timer',
+        code: `console.log('1 sync');
+setTimeout(() => console.log('6 timeout 0'), 0);
+(async () => {
+  console.log('2 async function starts (still sync)');
+  await null;
+  console.log('4 after await (microtask)');
+})();
+Promise.resolve().then(() => console.log('5 then (microtask)'));
+console.log('3 sync end');`,
+        notes: {
+          4: 'An async function runs synchronously until its first await.',
+          5: 'await queues the rest of the function as a microtask, before the then below was queued.',
+          8: 'Queued second, so it runs right after the await continuation.',
+        },
+      },
+      {
+        title: 'A timer set inside then waits for the whole chain',
+        code: `setTimeout(() => console.log('timeout A'), 0);
+Promise.resolve()
+  .then(() => {
+    console.log('then 1');
+    setTimeout(() => console.log('timeout B (set inside then)'), 0);
+  })
+  .then(() => console.log('then 2'));
+console.log('sync');`,
+        notes: { 5: 'A new task goes to the back of the task queue, behind timeout A.', 7: 'Still a microtask: it runs before either timer.' },
+      },
+      {
+        title: 'Node: process.nextTick jumps the microtask queue',
+        code: `console.log('sync');
+setTimeout(() => console.log('timeout'), 0);
+Promise.resolve().then(() => {
+  console.log('promise 1');
+  process.nextTick(() => console.log('tick queued inside a promise'));
+});
+process.nextTick(() => console.log('nextTick 1'));
+queueMicrotask(() => console.log('queueMicrotask'));
+process.nextTick(() => console.log('nextTick 2'));
+console.log('sync end');`,
+        notes: {
+          5: 'Queued while promise microtasks are running: it waits until that queue is empty.',
+          7: 'Node only. The nextTick queue is emptied before any promise microtask.',
+          8: 'A promise-queue microtask, like then.',
+        },
+      },
     ],
     drills: [
+      { code: `Promise.resolve().then(() => console.log('promise'));
+process.nextTick(() => console.log('nextTick'));
+setTimeout(() => console.log('timeout'), 0);
+console.log('sync');`, out: ['sync', 'nextTick', 'promise', 'timeout'], why: 'In Node the nextTick queue is emptied before promise microtasks, even though the then was queued first. Timers come last.' },
+      { code: `setTimeout(() => console.log('timeout'), 0);
+(async () => {
+  await null;
+  console.log('after await');
+})();
+console.log('sync');`, out: ['sync', 'after await', 'timeout'], why: 'The code after await is a microtask, so it runs before any timer task.' },
       { code: `setTimeout(() => console.log('A'), 0);
 console.log('B');
 queueMicrotask(() => console.log('C'));`, out: ['B', 'C', 'A'], why: 'Synchronous code first, then the microtask queue, then the timer task.' },

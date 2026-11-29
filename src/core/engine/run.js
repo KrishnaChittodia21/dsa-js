@@ -6,7 +6,7 @@
 // traceCode(code) → { steps, output, error, truncated, note }
 //   step: { kind, line, hoist, phase: 'creation'|'execution'|'loop', say, stack: [frame], heap: [frame],
 //           objects: [{ id, label, props, proto }], apis, micro, tasks: [[key, label, remembers]], logN, ring }
-//   frame: { id, name, tone: 'global'|'fn'|'cb'|'kept'|'paused', this, vars: [[name, value, kind, changed]], outer, outerId, note }
+//   frame: { id, name, tone: 'global'|'fn'|'cb'|'kept'|'paused', this, vars: [[name, value, kind, changed, home]] (home: a function's closure scope id), outer, outerId, note }
 //   remembers / outerId: the frame id of the environment a callback or frame looks variables up in ('' if none)
 import { instrument, Unsupported } from './instrument.js';
 
@@ -259,6 +259,7 @@ function makeRuntime(inst) {
     for (let e = envs.get(env.parent); e; e = envs.get(e.parent)) names.push(nameOf(e));
     return names.join(' → ');
   };
+  const homeOf = (v) => (typeof v === 'function' && fnEnv.has(v) ? `e${fnEnv.get(v)}` : ''); // the scope a function closes over
   function varsOf(env) {
     const out = [];
     for (const [name, { kind, get }] of env.get) {
@@ -266,9 +267,9 @@ function makeRuntime(inst) {
       const shown = r.threw ? (kind === 'l' || kind === 'c' || kind === 'k' ? '<uninitialized>' : '?') : short(r.v);
       const changed = env.shown.has(name) && env.shown.get(name) !== shown;
       env.shown.set(name, shown);
-      out.push([name, shown, kindOf(r.v, r.threw), changed]);
+      out.push([name, shown, kindOf(r.v, r.threw), changed, homeOf(r.v)]);
     }
-    if (env.hasRet && !env.live && env.id) out.push(['↩ return', short(env.ret), '', false]);
+    if (env.hasRet && !env.live && env.id) out.push(['↩ return', short(env.ret), '', false, homeOf(env.ret)]);
     return out;
   }
   const frameView = (env, tone = env.tone) => ({
@@ -352,7 +353,7 @@ function makeRuntime(inst) {
         heap: resting.map((e) => frameView(e, e.id === 0 ? 'global' : e.paused ? 'paused' : e.block && e.current ? 'block' : 'kept')),
         objects: objectsOf([live, resting]),
         apis: timers.map((t) => [t.key, `${t.label} · ${Math.max(0, t.due - now)} ms`, remembers([t.fn])]),
-        micro: micro.map((m) => [m.key, m.label, remembers(m.refs)]),
+        micro: [...ticks, ...micro].map((m) => [m.key, m.label, remembers(m.refs)]), // Node's nextTick queue runs first, so it is drawn at the front
         tasks: tasks.map((t) => [t.key, t.label, remembers(t.refs)]),
         logN: output.length,
         ring: !!extra.ring,
@@ -407,7 +408,7 @@ function makeRuntime(inst) {
       stack.forEach((id) => visitEnv(envs.get(id)));
       for (const e of loopNow.values()) visitEnv(e); // the iteration that is running
       timers.forEach((t) => { visit(t.fn, 0); t.args.forEach((a) => visit(a, 0)); });
-      [...micro, ...tasks].forEach((j) => j.refs.forEach((x) => visit(x, 0)));
+      [...ticks, ...micro, ...tasks].forEach((j) => j.refs.forEach((x) => visit(x, 0)));
       extra.forEach((x) => visit(x, 0));
     } finally {
       muted--;
@@ -434,6 +435,7 @@ function makeRuntime(inst) {
   let timerIds = 0;
   const timers = [];
   const micro = [];
+  const ticks = []; // process.nextTick (Node): emptied before every promise microtask
   const tasks = [];
   const unhandled = new Set();
   const activeIntervals = new Set();
@@ -621,6 +623,15 @@ function makeRuntime(inst) {
     enqueue({ label: `queueMicrotask(${labelOf(fn)})`, refs: [fn], run: () => fn() }, 'queueMicrotask puts the callback straight into the microtask queue.');
   };
 
+  const vProcess = {
+    nextTick(fn, ...args) {
+      if (typeof fn !== 'function') throw new TypeError('The "callback" argument must be of type function.');
+      ticks.push({ key: `n${++seq}`, label: `process.nextTick(${labelOf(fn)})`, refs: [fn, ...args], run: () => fn(...args) });
+      snap('queue', 'process.nextTick (Node only) puts the callback in the nextTick queue, which Node empties before any promise microtask.');
+    },
+    env: {},
+  };
+
   const uncaught = (e) => {
     if (e instanceof StopRun) throw e;
     const text = `Uncaught ${errText(e)}`;
@@ -636,13 +647,22 @@ function makeRuntime(inst) {
     }
   };
   function drain() {
-    if (!micro.length) return;
+    if (!micro.length && !ticks.length) return;
     snap('drain', 'The call stack is empty, so the event loop now runs EVERY microtask, including ones added along the way, before any task.', { phase: 'loop', ring: true });
-    while (micro.length) {
-      const m = micro.shift();
-      snap('micro', `Microtask: ${m.label} runs.`, { phase: 'loop' });
-      runJob(m);
-      collect();
+    // Node: the whole nextTick queue, then the whole promise queue (nextTicks queued meanwhile wait for it), again until both are empty
+    while (ticks.length || micro.length) {
+      while (ticks.length) {
+        const t = ticks.shift();
+        snap('micro', `nextTick: ${t.label} runs. Node empties the nextTick queue before any promise microtask.`, { phase: 'loop' });
+        runJob(t);
+        collect();
+      }
+      while (micro.length) {
+        const m = micro.shift();
+        snap('micro', `Microtask: ${m.label} runs.`, { phase: 'loop' });
+        runJob(m);
+        collect();
+      }
     }
     for (const p of unhandled) {
       unhandled.delete(p);
@@ -1098,7 +1118,7 @@ function makeRuntime(inst) {
     },
   };
 
-  const params = ['window', 'console', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'queueMicrotask', 'Promise', ...Object.keys(hooks), '__e0'];
+  const params = ['window', 'console', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'queueMicrotask', 'Promise', 'process', ...Object.keys(hooks), '__e0'];
 
   function run(fn, detailed) {
     const before = new Set(Reflect.ownKeys(globalThis));
@@ -1144,7 +1164,7 @@ function makeRuntime(inst) {
       snap('hoist', say, { phase: 'creation', hoist: d.line, line: 0 });
     }
     try {
-      fn.call(globalThis, globalThis, vConsole, vSetTimeout, vSetInterval, clearTimer, clearTimer, vQueueMicrotask, VPromise, ...Object.values(hooks), 0);
+      fn.call(globalThis, globalThis, vConsole, vSetTimeout, vSetInterval, clearTimer, clearTimer, vQueueMicrotask, VPromise, vProcess, ...Object.values(hooks), 0);
     } catch (e) {
       if (!(e instanceof StopRun)) uncaught(e);
     }

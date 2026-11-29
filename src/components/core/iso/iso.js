@@ -46,7 +46,7 @@ export function block(o, id) {
   s += `<polygon points="${pts(top)}" fill="${topFill}" stroke="${edge}" stroke-width="${o.hot ? 2.6 : 1.2}" stroke-linejoin="round"/>`;
   if (o.face && h >= 0.42) {
     const p = P(x + 0.24, y + d, z + h / 2 - 0.17);
-    s += `<text class="iso-face" transform="matrix(${C30},0.5,0,1,${f1(p[0])},${f1(p[1])})">${esc(clip(o.face, Math.max(4, Math.floor(w * 2.9))))}</text>`;
+    s += `<text class="iso-face" transform="matrix(${C30},0.5,0,1,${f1(p[0])},${f1(p[1])})">${esc(clip(o.face, Math.max(4, Math.floor((w - 0.3) * (o.fch || 2.9)))))}</text>`;
   }
   if (o.top != null && o.top !== '') {
     const p = P(x + w / 2, y + d / 2, z + h);

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Highlight } from 'prism-react-renderer';
 import { useReducedMotion } from 'motion/react';
 import { varTheme } from '../ui/CodeBlock.jsx';
 import IsoStage from './iso/IsoStage.jsx';
 import { stepTitle } from './iso/iso.js';
+import { factoryWorlds, drawFactory } from './iso/factory.js';
+import { officeWorlds, drawOffice } from './iso/office.js';
 import { sameLine } from '../../core/engine/client.js';
 
 /**
@@ -15,6 +17,7 @@ import { sameLine } from '../../core/engine/client.js';
  */
 const SPEEDS = [['Slow', 1900], ['Normal', 1100], ['Fast', 450]];
 const PHASE = { creation: 'creation', execution: 'execution', loop: 'event loop' };
+const LOOPY = new Set(['timer', 'queue', 'micro', 'task', 'due', 'drain']); // runs worth opening on the Event loop view
 const MILESTONE = new Set(['log', 'error', 'micro', 'task', 'drain', 'due', 'pause', 'resume', 'block', 'done', 'end', 'create']);
 
 export function CodeView({ code, line, hoist, bad }) {
@@ -49,13 +52,26 @@ export function CodeView({ code, line, hoist, bad }) {
  * showCode: draw the code (with the running line lit) under the stage; off when the page already shows the code.
  * The stage flashes briefly whenever a new run arrives, so a click on Run always visibly does something.
  */
+// a phone: the Context view stands its call stack above the cabinets, and the stage takes that tall shape
+const NARROW = '(max-width: 560px)';
+const onNarrow = (cb) => {
+  const mq = window.matchMedia(NARROW);
+  mq.addEventListener('change', cb);
+  return () => mq.removeEventListener('change', cb);
+};
+const isNarrow = () => window.matchMedia(NARROW).matches;
+
 export default function EnginePlayer({ code, trace, notes, guess = null, onChecked, autoPlay = false, scene = false, showCode = true }) {
   const steps = trace?.steps || [];
   const output = trace?.output || [];
   const [idx, setIdx] = useState(0);
   const [auto, setAuto] = useState(autoPlay);
   const [speed, setSpeed] = useState(guess ? 450 : 1100);
-  const [mode, setMode] = useState(scene ? 'scene' : 'board');
+  const [mode, setMode] = useState(() => (steps.some((st) => LOOPY.has(st.kind)) ? 'loop' : scene ? 'scene' : 'board'));
+  // Event loop → the factory floor; Context → the office (execution contexts and environments); Board → the plain board
+  const narrow = useSyncExternalStore(onNarrow, isNarrow, () => false);
+  const worlds = useMemo(() => (mode === 'loop' ? factoryWorlds(steps, output) : mode === 'scene' ? officeWorlds(steps, output, narrow) : null), [mode, steps, output, narrow]);
+  const tall = mode === 'scene' && narrow && worlds?.[0]?.box;
   const [watching, setWatching] = useState(false);
   const reported = useRef(null);
   const strip = useRef(null);
@@ -172,8 +188,11 @@ export default function EnginePlayer({ code, trace, notes, guess = null, onCheck
     <div className="cx-player" onKeyDown={onKey}>
       <div className="cx-ptop">
         <div className="cx-seg" role="group" aria-label="View">
+          <button type="button" aria-pressed={mode === 'loop'} onClick={() => setMode('loop')}>
+            Event loop
+          </button>
           <button type="button" aria-pressed={mode === 'scene'} onClick={() => setMode('scene')}>
-            Scene
+            Context
           </button>
           <button type="button" aria-pressed={mode === 'board'} onClick={() => setMode('board')}>
             Board
@@ -204,8 +223,16 @@ export default function EnginePlayer({ code, trace, notes, guess = null, onCheck
         </select>
       </div>
 
-      <div className={`cx-stagebox${failed ? ' is-fail' : verdictShown && check?.ok ? ' is-pass' : ''}${flash ? ' is-new' : ''}`} tabIndex={0} aria-label="3D stage: arrow keys step, space plays">
-        <IsoStage step={s} output={output} mode={mode} bad={badStep} label={`${titles[idx]}. ${say}`} />
+      <div className={`cx-pmain${showCode ? ' has-code' : ''}`}>
+      <div className={`cx-stagebox${failed ? ' is-fail' : verdictShown && check?.ok ? ' is-pass' : ''}${flash ? ' is-new' : ''}`} style={tall ? { aspectRatio: `${tall[2] - tall[0]} / ${tall[3] - tall[1]}`, minHeight: 0 } : undefined} tabIndex={0} aria-label="3D stage: arrow keys step, space plays">
+        <IsoStage
+          step={s}
+          output={output}
+          mode={mode}
+          bad={badStep}
+          label={`${titles[idx]}. ${say}`}
+          {...(worlds?.[idx] ? { world: worlds[idx], render: mode === 'loop' ? drawFactory : drawOffice } : {})}
+        />
         <div className="cx-stage-chip" key={idx} aria-live="polite">
           <b>
             Step {idx + 1} <span>of {steps.length}</span>
@@ -296,6 +323,7 @@ export default function EnginePlayer({ code, trace, notes, guess = null, onCheck
             </table>
           )}
         </div>
+      </div>
       </div>
 
       <div className="cx-stepper">

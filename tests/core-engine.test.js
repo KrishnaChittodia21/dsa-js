@@ -3,12 +3,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { format } from 'node:util';
+import { execFileSync } from 'node:child_process';
 import { traceCode } from '../src/core/engine/run.js';
 import { CORE_MODULES } from '../src/content/core/modules.js';
 import { WEIRD } from '../src/content/core/weird.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function native(code) {
+  // nextTick order depends on where code runs: from inside a promise job (this test) Node drains promises first, so run
+  // those snippets as a plain script, the way a learner would
+  if (code.includes('process.nextTick')) return execFileSync(process.execPath, ['-e', code], { encoding: 'utf8' }).trimEnd().split('\n');
   const lines = [];
   const log = (...a) => lines.push(format(...a));
   try {
@@ -80,6 +84,14 @@ test('memory: an environment kept by a closure is freed once nothing can reach i
   assert.ok(t.steps.some((s) => s.kind === 'gc'));
 });
 
+test('two anonymous closures: each variable names the scope its own function closes over', () => {
+  const t = traceCode('function make() { let n = 0; return function () { return ++n; }; }\nconst a = make();\nconst b = make();\nconsole.log(a(), b());');
+  const s = t.steps.findLast((x) => x.heap.filter((e) => e.tone === 'kept').length === 2);
+  const g = s.heap.find((e) => e.tone === 'global');
+  const home = (name) => g.vars.find((v) => v[0] === name)[4];
+  assert.deepEqual([home('a'), home('b')], s.heap.filter((e) => e.tone === 'kept').map((e) => e.id));
+});
+
 test('prototype chain is shown on the objects panel', () => {
   const t = traceCode('class Animal { speak() { return "..."; } }\nclass Dog extends Animal {}\nconst d = new Dog();\nconsole.log(d.speak());');
   const obj = t.steps.at(-1).objects.find((o) => o.label === 'Dog');
@@ -100,7 +112,10 @@ test('every shipped snippet prints exactly what Node prints (weird parts, preset
     ]),
   ];
   // browser-only snippets (window, top-level var on the global object) are checked against their shipped output
-  const nativeOut = corpus.map(([, code, browserOut]) => browserOut || native(code));
+  // the nextTick snippets run in a child process (blocking); do them before any in-process timer exists, or timers from
+  // different snippets expire together and fire out of order
+  const ticks = new Map(corpus.filter(([, code]) => code.includes('process.nextTick')).map(([, code]) => [code, native(code)]));
+  const nativeOut = corpus.map(([, code, browserOut]) => browserOut || ticks.get(code) || native(code));
   await sleep(1600); // every snippet's timers are ≤ 1000 ms
   const bad = [];
   corpus.forEach(([id, code], i) => {
@@ -212,4 +227,83 @@ test('yield* inside an async generator: same output and microtask timing as Node
     assert.equal(t.note, '', code);
     assert.deepEqual(t.output, want[i], code);
   });
+});
+
+test('the Event loop view (factory): every snippet makes sound worlds, callbacks keep one key, the arm only turns forward', async () => {
+  const { factoryWorlds } = await import('../src/components/core/iso/factory.js');
+  const codes = [...WEIRD.map((w) => w.code), ...CORE_MODULES.flatMap((m) => [...m.presets, ...m.drills].map((p) => p.code))];
+  const bad = [];
+  for (const code of codes) {
+    const t = traceCode(code);
+    let last = -Infinity;
+    factoryWorlds(t.steps, t.output).forEach((w, i) => {
+      const keys = new Set();
+      for (const o of [...w.blocks, ...w.callouts]) {
+        if (keys.has(o.key)) bad.push(`${code.slice(0, 30)} step ${i}: duplicate ${o.key}`);
+        keys.add(o.key);
+      }
+      for (const b of w.blocks) if (b.key !== 'arm') for (const k of ['x', 'y', 'z', 'w', 'd', 'h']) if (!Number.isFinite(b[k])) bad.push(`${b.key}.${k}`);
+      for (const c of w.callouts) if (!w.blocks.some((b) => b.key === c.at && b.w != null)) bad.push(`${code.slice(0, 30)} step ${i}: ${c.key} → ${c.at}`);
+      const arm = w.blocks.find((b) => b.key === 'arm');
+      if (!(arm.ang >= last)) bad.push(`${code.slice(0, 30)} step ${i}: arm turned back`);
+      last = arm.ang;
+    });
+  }
+  assert.deepEqual(bad.slice(0, 10), []);
+  // the event-loop classic: C and D slide from the chute into the tube under the key they waited with
+  const t = traceCode("console.log('A');\nsetTimeout(() => console.log('B'), 0);\nPromise.resolve().then(() => console.log('C'));\nqueueMicrotask(() => console.log('D'));\nconsole.log('E');");
+  const w = factoryWorlds(t.steps, t.output);
+  const logC = t.steps.findIndex((s) => s.kind === 'log' && t.output[s.logN - 1] === 'C');
+  const top = w[logC].blocks.filter((b) => b.hot);
+  assert.equal(top.length, 1);
+  assert.ok(w[logC - 3].blocks.some((b) => b.key === top[0].key && b.y < 5.2), 'C waited on the chute under the same key');
+});
+
+test('the Execution contexts view (office): every snippet makes sound worlds with readable, capped, anchored parts', async () => {
+  const { officeWorlds, officePlates } = await import('../src/components/core/iso/office.js');
+  // the stage sits beside the code (~720×580 css px): the box must fit 740×600 so words keep their px size, and no two
+  // upright plates may overlap on screen
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  // narrow (a phone): the stage takes the box's shape, so only the width is capped (~0.6 scale on a 330px stage)
+  const sound = (w, at, bad, narrow = false) => {
+    if (narrow ? w.box[2] - w.box[0] > 560 : w.box[2] - w.box[0] > 740 || w.box[3] - w.box[1] > 600) bad.push(`${at}: box ${Math.round(w.box[2] - w.box[0])}×${Math.round(w.box[3] - w.box[1])}`);
+    const rects = officePlates(w.blocks);
+    for (let a = 0; a < rects.length; a++) for (let b = a + 1; b < rects.length; b++) if (overlap(rects[a], rects[b])) bad.push(`${at}: ${rects[a].key} overlaps ${rects[b].key}`);
+  };
+  const codes = [...WEIRD.map((w) => w.code), ...CORE_MODULES.flatMap((m) => [...m.presets, ...m.drills].map((p) => p.code))];
+  const bad = [];
+  for (const code of codes) {
+    const t = traceCode(code);
+    const worlds = officeWorlds(t.steps, t.output);
+    if (worlds.length !== t.steps.length) bad.push(`${code.slice(0, 30)}: ${worlds.length} worlds for ${t.steps.length} steps`);
+    worlds.forEach((w, i) => {
+      const at = `${code.slice(0, 30)} step ${i}`;
+      const keys = new Set();
+      for (const o of [...w.blocks, ...w.callouts]) {
+        if (keys.has(o.key)) bad.push(`${at}: duplicate ${o.key}`);
+        keys.add(o.key);
+      }
+      for (const b of w.blocks) if (b.w != null) for (const k of ['x', 'y', 'z', 'w', 'd', 'h']) if (!Number.isFinite(b[k])) bad.push(`${at}: ${b.key}.${k}`);
+      for (const c of w.callouts) if (!w.blocks.some((b) => b.key === c.at && b.w != null)) bad.push(`${at}: ${c.key} → ${c.at}`);
+      if (!w.box.every(Number.isFinite) || w.box !== worlds[0].box) bad.push(`${at}: box`);
+      if (w.blocks.filter((b) => b.k === 'card').length > 4 || w.blocks.filter((b) => b.k === 'env').length > 3) bad.push(`${at}: caps`);
+      for (const e of w.blocks.filter((b) => b.k === 'env')) if (w.blocks.filter((b) => b.env === e.key).length > 4) bad.push(`${at}: ${e.key} rows`);
+      sound(w, at, bad);
+    });
+    officeWorlds(t.steps, t.output, true).forEach((w, i) => sound(w, `narrow ${code.slice(0, 30)} step ${i}`, bad, true));
+  }
+  assert.deepEqual(bad.slice(0, 10), []);
+  // the closure demo: after outer returns, its environment is a kept cabinet and inner's lit chain runs through it
+  const t = traceCode('var a = 1;\nlet b = 2;\nfunction outer() {\n  var c = 3;\n  function inner() { console.log(a + b + c); }\n  return inner;\n}\nconst fn = outer();\nfn();');
+  assert.deepEqual(t.output, ['6']);
+  const w = officeWorlds(t.steps, t.output);
+  const demo = [];
+  w.forEach((x, k) => sound(x, `demo step ${k}`, demo));
+  assert.deepEqual(demo, []);
+  const i = t.steps.findIndex((s) => s.kind === 'log');
+  const envs = w[i].blocks.filter((b) => b.k === 'env');
+  const kept = envs.find((e) => e.tone === 'kept');
+  assert.ok(kept && kept.lit, 'outer’s kept environment is on the running chain');
+  assert.ok(envs.some((e) => e.run && e.outerId === kept.eid), 'inner’s environment looks up through it');
+  assert.equal(w[i].callouts[0]?.text, 'prints 6');
 });
