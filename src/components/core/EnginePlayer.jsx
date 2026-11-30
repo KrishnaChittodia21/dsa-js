@@ -225,7 +225,7 @@ export default function EnginePlayer({ code, trace, notes, guess = null, onCheck
       </div>
 
       <div className={`cx-pmain${showCode ? ' has-code' : ''}`}>
-      <div className={`cx-stagebox${failed ? ' is-fail' : verdictShown && check?.ok ? ' is-pass' : ''}${flash ? ' is-new' : ''}`} style={tall ? { aspectRatio: `${tall[0]} / ${tall[1]}`, minHeight: 0 } : undefined} tabIndex={0} aria-label="3D stage: arrow keys step, space plays">
+      <div className={`cx-stagebox${failed ? ' is-fail' : verdictShown && check?.ok ? ' is-pass' : ''}${flash ? ' is-new' : ''}`} style={tall ? { aspectRatio: `${tall[0]} / ${tall[1]}`, minHeight: 0 } : undefined} tabIndex={0} aria-label="3D stage: arrow keys step, space plays, drag to turn the view, pinch or Ctrl+scroll to zoom">
         <IsoStage
           step={s}
           output={output}
@@ -251,7 +251,7 @@ export default function EnginePlayer({ code, trace, notes, guess = null, onCheck
           </button>
         </div>
         <span className="cx-hint" aria-hidden="true">
-          ← → step · space play
+          ← → step · space play · drag turns · +/− zoom
         </span>
       </div>
 

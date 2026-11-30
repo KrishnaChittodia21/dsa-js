@@ -3,7 +3,7 @@
 // Pure functions. Keys are stable across frames (an array's cell i is always `<panel>:c<i>`, a pointer is keyed by
 // its label), so IsoStage tweens cells, slides pointers and drops new blocks in.
 // vars and table panels are text: they stay HTML (panels.jsx), so they are not in KINDS_3D.
-import { P, block, callout, defs, esc } from '../../components/core/iso/iso.js';
+import { P, block, callout, defs, esc, depth as camDepth } from '../../components/core/iso/iso.js';
 
 export const KINDS_3D = new Set(['array', 'stack', 'queue', 'list', 'nodes', 'grid', 'intervals']);
 
@@ -441,7 +441,7 @@ function head(from, tip) {
  */
 export function drawPanels(id, map, links, view) {
   const objs = [...map.values()].filter((o) => o.w != null && o.op > 0.01);
-  const depth = (o) => o.x + o.w / 2 + o.y + o.d / 2;
+  const depth = (o) => camDepth(o.x + o.w / 2, o.y + o.d / 2);
   const floor = objs.filter((o) => o.floor).sort((a, b) => a.z - b.z || depth(a) - depth(b));
   const rest = objs.filter((o) => !o.floor).sort((a, b) => depth(a) - depth(b) || a.z - b.z);
   const good = `<defs><pattern id="${id}-h-good" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="7" height="7" fill="color-mix(in srgb, var(--good) 24%, var(--iso-top))"/><rect width="3.2" height="7" fill="var(--good)"/></pattern></defs>`;

@@ -3,7 +3,7 @@
 // forward from station to station (stack → microtask chute → timer press → task conveyor → stack…), Web APIs a timer
 // press with a dial, the microtask queue a short express chute, the task queue a long conveyor. A callback keeps one key
 // from the queue it waits in to the tube it runs in, so IsoStage slides it across instead of swapping it.
-import { C30, P, U, esc, defs, block, callout } from './iso.js';
+import { P, esc, defs, block, callout, depth, ellipse, zUnit, camKey } from './iso.js';
 
 const f1 = (n) => n.toFixed(1);
 const pts = (a) => a.map((p) => `${f1(p[0])},${f1(p[1])}`).join(' ');
@@ -17,11 +17,11 @@ const seg = (a, b, attrs) => {
 const circ = (c, r, z, n = 48) => Array.from({ length: n }, (_, i) => [...ring(c, (i * 360) / n, r), z]);
 const ell = (x, y, z, r) => {
   const c = P(x, y, z);
-  return [c[0], c[1], r * Math.SQRT2 * C30 * U, r * Math.SQRT2 * 0.5 * U];
+  return [c[0], c[1], ...ellipse(r)];
 };
 function cylSide(x, y, z, r, h, fill, stroke = 'var(--iso-edge)', sw = 1.2) {
   const [bx, by, rx, ry] = ell(x, y, z, r);
-  const ty = by - h * U;
+  const ty = by - h * zUnit();
   return `<path d="M${f1(bx - rx)} ${f1(ty)}L${f1(bx - rx)} ${f1(by)}A${f1(rx)} ${f1(ry)} 0 0 0 ${f1(bx + rx)} ${f1(by)}L${f1(bx + rx)} ${f1(ty)}A${f1(rx)} ${f1(ry)} 0 0 1 ${f1(bx - rx)} ${f1(ty)}Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
 }
 function cyl(x, y, z, r, h, side, top, stroke = 'var(--iso-edge)', sw = 1.2) {
@@ -104,7 +104,7 @@ const SAYS = {
 
 let statics = null; // the floor never changes; built once per stage id
 function floor(id) {
-  if (statics?.id === id) return statics.s;
+  if (statics?.id === id && statics.cam === camKey()) return statics.s;
   let s = poly(circ(C, 6.4, 0), 'fill="color-mix(in srgb, var(--text) 5%, transparent)" stroke="var(--acid)" stroke-width="7" stroke-dasharray="14 10"');
   s += poly(circ(C, 6.4, 0), 'fill="none" stroke="var(--iso-edge)" stroke-width="7" stroke-dasharray="10 14" stroke-dashoffset="12"');
   // call stack: pedestal + glass tube (back half)
@@ -125,7 +125,7 @@ function floor(id) {
   for (const x of [9.5, 13.5, 17.5]) s += `<polyline points="${pts([[x + 0.6, 18.9], [x, 19.75], [x + 0.6, 20.6]].map((q) => P(q[0], q[1], 0.72)))}" fill="none" stroke="var(--ice)" stroke-width="3" stroke-linecap="round"/>`;
   // event loop: the arm's base
   s += cyl(C[0], C[1], 0, 1.35, 1.0, `url(#${id}-h-plasma)`, 'color-mix(in srgb, var(--plasma) 25%, var(--iso-top))');
-  statics = { id, s };
+  statics = { id, cam: camKey(), s };
   return s;
 }
 
@@ -302,14 +302,14 @@ export function drawFactory(id, map, links, view) {
   }
   // callbacks, back to front
   const items = [...map.values()].filter((o) => o.w != null && o.op > 0.01);
-  items.sort((a, b) => a.x + a.y + a.z * 0.5 - (b.x + b.y + b.z * 0.5));
+  items.sort((a, b) => depth(a.x, a.y, a.z) - depth(b.x, b.y, b.z));
   for (const o of items) s += block(o, id);
   // the tube's front glass
   const [bx, by, rx] = ell(T[0], T[1], 0.3, TR);
-  const ty = by - TH * U;
+  const ty = by - TH * zUnit();
   s += `<g stroke="color-mix(in srgb, var(--ice) 75%, var(--iso-edge))" stroke-width="1.6" fill="none"><line x1="${f1(bx - rx)}" y1="${f1(ty)}" x2="${f1(bx - rx)}" y2="${f1(by)}"/><line x1="${f1(bx + rx)}" y1="${f1(ty)}" x2="${f1(bx + rx)}" y2="${f1(by)}"/><path d="M${f1(bx - rx)} ${f1(by)}A${f1(rx)} ${f1(ell(0, 0, 0, TR)[3])} 0 0 0 ${f1(bx + rx)} ${f1(by)}"/></g>`;
   s += `<line x1="${f1(bx - rx * 0.55)}" y1="${f1(ty + 14)}" x2="${f1(bx - rx * 0.55)}" y2="${f1(by - 4)}" stroke="#fff" stroke-width="3" opacity="0.25"/>`;
-  s += dial(20.4, 8.5, 1.75, 1.0, Math.max(0, Math.min(1, arm.dial)), arm.timer != null ? `${arm.timer} ms` : '');
+  if (depth(1, 0) > depth(0, 0)) s += dial(20.4, 8.5, 1.75, 1.0, Math.max(0, Math.min(1, arm.dial)), arm.timer != null ? `${arm.timer} ms` : ''); // only while the press's +x face is toward the camera
   // the robot arm
   const r = (arm.ang * Math.PI) / 180;
   const tip = ring(C, arm.ang, AR);

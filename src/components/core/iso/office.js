@@ -7,7 +7,7 @@
 // tower and the cabinets, from a drawer to its outer drawer; the chain the running context looks variables up in is
 // lit. An environment kept alive by a closure glows, with a cable from the function value that holds it.
 // Sized for a ~720×580 stage (the player puts code and console beside it): every plate keeps its px size at ≥ 0.95.
-import { P, esc, defs, block, callout } from './iso.js';
+import { P, esc, defs, block, callout, depth, camKey } from './iso.js';
 
 const f1 = (n) => n.toFixed(1);
 const pts = (a) => a.map((p) => `${f1(p[0])},${f1(p[1])}`).join(' ');
@@ -72,12 +72,12 @@ export function officePlates(items) {
 
 let statics = null; // the tower never changes; built once per stage id and run size
 function floor(id, nFr, t) {
-  if (statics?.id === id && statics.n === nFr && statics.t === t) return statics.s;
+  if (statics?.id === id && statics.n === nFr && statics.t === t && statics.cam === camKey()) return statics.s;
   let s = '';
   const top = 0.35 + (nFr - 1) * GAP + 1.2;
   for (const [px, py] of [[t[0] - 1.4, t[1] - 1.2], [t[0] + 1.4, t[1] - 1.2], [t[0] - 1.4, t[1] + 1.2]]) s += seg([px, py, 0], [px, py, top], 'stroke="var(--uv)" stroke-width="5"');
   for (let k = 0; k < nFr; k++) s += block({ x: t[0] - 1.4, y: t[1] - 1.2, z: 0.1 + k * GAP, w: 2.8, d: 2.4, h: 0.25, hatch: 'uv', tint: 'uv', shadow: k === 0, op: 1 }, id);
-  statics = { id, n: nFr, t, s };
+  statics = { id, n: nFr, t, cam: camKey(), s };
   return s;
 }
 
@@ -252,7 +252,7 @@ export function drawOffice(id, map, links, view) {
     if (o.tone === 'kept') s += ring(1.42, 'fill="none" stroke="var(--volt)" stroke-width="4"');
     if (o.creation) s += `<polygon points="${pts([[o.x + 0.1, o.y, DZ + 0.01], [o.x + EW - 0.1, o.y, DZ + 0.01], [o.x + EW - 0.1, o.y + ED, DZ + 0.01], [o.x + 0.1, o.y + ED, DZ + 0.01]].map(Pq))}" fill="none" stroke="var(--ice)" stroke-width="2.5" stroke-dasharray="7 5" opacity="${o.op.toFixed(3)}"/>`;
   }
-  const solid = [...vars, ...cards].sort((a, b) => a.x + a.y + a.z * 0.5 - (b.x + b.y + b.z * 0.5));
+  const solid = [...vars, ...cards].sort((a, b) => depth(a.x, a.y, a.z) - depth(b.x, b.y, b.z));
   for (const o of solid) {
     if (o.k === 'var') s += block({ ...o, hatch: HATCH[o.vk] || 'acid', tint: o.vk === 'undef' || o.vk === 'more' ? null : HATCH[o.vk] || 'acid', hot: o.changed ? (o.vk === 'tdz' ? 'bad' : true) : false, shadow: false }, id);
     else {
