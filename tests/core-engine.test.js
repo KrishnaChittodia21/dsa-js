@@ -92,6 +92,21 @@ test('two anonymous closures: each variable names the scope its own function clo
   assert.deepEqual([home('a'), home('b')], s.heap.filter((e) => e.tone === 'kept').map((e) => e.id));
 });
 
+test('3D camera: the default view is the old isometric formula; any turn draws finite faces and labels', async () => {
+  const { P, setCamera, block, C30, U } = await import('../src/components/core/iso/iso.js');
+  for (const [x, y, z] of [[1, 2, 3], [-4, 0.5, 0], [7, 7, 1.2]]) {
+    const [a, b] = P(x, y, z);
+    assert.ok(Math.abs(a - (x - y) * C30 * U) < 1e-9 && Math.abs(b - ((x + y) * 0.5 * U - z * U)) < 1e-9, `P(${x},${y},${z})`);
+  }
+  for (const yaw of [0, 90, 135, 200, 315]) {
+    setCamera(yaw, 60);
+    const svg = block({ x: 0, y: 0, z: 0, w: 2, d: 1, h: 1, op: 1, face: 'call', top: 'f', shadow: true }, 't');
+    setCamera();
+    assert.ok(!/NaN|Infinity/.test(svg), `yaw ${yaw}`);
+  }
+  assert.ok(Math.abs(P(1, 0, 0)[0] - C30 * U) < 1e-9, 'the default camera is back');
+});
+
 test('prototype chain is shown on the objects panel', () => {
   const t = traceCode('class Animal { speak() { return "..."; } }\nclass Dog extends Animal {}\nconst d = new Dog();\nconsole.log(d.speak());');
   const obj = t.steps.at(-1).objects.find((o) => o.label === 'Dog');

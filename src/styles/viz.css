@@ -548,6 +548,14 @@
   --iso-floor: #f3efe8; --iso-grid: rgba(40, 28, 20, 0.07); --iso-top: #fbf8f2; --iso-side: #26222b; --iso-edge: #16131a; --iso-label: #fbf8f2; --iso-pill: #26222b;
 }
 .viz-iso svg { width: 100%; height: 100%; display: block; }
+/* every 3D stage (IsoStage): drag to turn it round; a vertical swipe on touch still scrolls the page */
+.iso-turnable { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.iso-turnable:active { cursor: grabbing; }
+.iso-tools { position: absolute; right: 12px; top: 12px; z-index: 3; display: flex; gap: 6px; }
+.iso-tool { min-width: 34px; height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--text); font: 600 0.85rem var(--f-ui, system-ui); cursor: pointer; backdrop-filter: blur(6px); }
+.iso-tool:hover { border-color: var(--plasma); }
+.iso-tool:focus-visible { outline: 2px solid var(--plasma); outline-offset: 2px; }
+@media (max-width: 560px) { .iso-tools { top: auto; bottom: 96px; } } /* the step chip spans the top on a phone */
 .viz-iso .iso-face { font: 700 13.5px var(--f-mono); letter-spacing: 0.06em; fill: var(--iso-label); text-transform: uppercase; }
 .viz-iso .iso-top { font: 800 21px var(--f-mono); fill: var(--iso-edge); }
 .viz-iso .iso-top.is-small { font-size: 14px; font-weight: 800; }

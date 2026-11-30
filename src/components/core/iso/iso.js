@@ -7,7 +7,34 @@
 
 export const C30 = Math.cos(Math.PI / 6);
 export const U = 26; // px per world unit
-export const P = (x, y, z) => [(x - y) * C30 * U, (x + y) * 0.5 * U - z * U];
+
+// The camera: yaw turns the world round its z axis (45° is the classic isometric view, any angle works), pitch tilts
+// it (35.26° squashes the ground 2:1). IsoStage sets it just before drawing and puts the default back right after,
+// so world builders (boxes, plates) always measure in the default view. At the default P is exactly the old formula.
+const K = Math.SQRT2 * C30 * U; // px per world unit along the ground
+export const DEFAULT_CAM = [45, (Math.asin(0.5 / C30) * 180) / Math.PI];
+let cam;
+export function setCamera(yaw = DEFAULT_CAM[0], pitch = DEFAULT_CAM[1]) {
+  const a = (yaw * Math.PI) / 180;
+  const e = (pitch * Math.PI) / 180;
+  cam = { s: Math.sin(a), c: Math.cos(a), se: Math.sin(e), ce: Math.cos(e) };
+}
+setCamera();
+export const P = (x, y, z) => [K * (x * cam.c - y * cam.s), K * cam.se * (x * cam.s + y * cam.c) - z * K * cam.ce];
+/** painter's order: larger is nearer the camera (draw later) */
+export const depth = (x, y, z = 0) => x * cam.s + y * cam.c + z * 0.354;
+/** a ground circle of radius r on screen: [rx, ry]; zUnit(): screen px per unit of height */
+export const ellipse = (r) => [r * K, r * K * cam.se];
+export const zUnit = () => K * cam.ce;
+/** changes whenever the camera does: for caches of drawn statics */
+export const camKey = () => `${cam.s.toFixed(4)},${cam.c.toFixed(4)},${cam.se.toFixed(4)}`;
+// the ground's two unit directions on screen
+const axes = () => {
+  const o = P(0, 0, 0);
+  const a = P(1, 0, 0);
+  const b = P(0, 1, 0);
+  return [[a[0] - o[0], a[1] - o[1]], [b[0] - o[0], b[1] - o[1]]];
+};
 const f1 = (n) => n.toFixed(1);
 const pts = (a) => a.map((p) => `${f1(p[0])},${f1(p[1])}`).join(' ');
 export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -20,19 +47,23 @@ const HATCH = ['plasma', 'uv', 'ice', 'acid', 'volt', 'bad'];
 const TONE = { global: 'uv', fn: 'plasma', cb: 'ice', kept: 'volt', paused: 'acid', block: 'acid' };
 
 export function defs(id) {
-  const dw = f1(2 * C30 * U);
-  const hw = f1(C30 * U);
   const hatch = (n) =>
     `<pattern id="${id}-h-${n}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="7" height="7" fill="color-mix(in srgb, var(--${n}) 24%, var(--iso-top))"/><rect width="3.2" height="7" fill="var(--${n})"/></pattern>`;
-  return `<defs><filter id="${id}-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter><pattern id="${id}-floor" width="${dw}" height="${U}" patternUnits="userSpaceOnUse"><path d="M0 ${U / 2}L${hw} 0L${dw} ${U / 2}L${hw} ${U}Z" fill="none" stroke="var(--iso-grid)" stroke-width="1"/></pattern>${HATCH.map(hatch).join('')}</defs>`;
+  // the floor grid: one world unit per cell, turned and squashed with the camera
+  const [a, b] = axes();
+  const grid = `<pattern id="${id}-floor" width="1" height="1" patternUnits="userSpaceOnUse" patternTransform="matrix(${[...a, ...b].map((n) => n.toFixed(3)).join(',')},0,0)"><path d="M0 0H1M0 0V1" fill="none" stroke="var(--iso-grid)" stroke-width="${(1 / U).toFixed(3)}"/></pattern>`;
+  return `<defs><filter id="${id}-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>${grid}${HATCH.map(hatch).join('')}</defs>`;
 }
 
 // one block: a lit top, a dark side carrying the label, a hatched side in its zone colour, a soft shadow
 export function block(o, id) {
   const { x, y, z, w, d, h } = o;
   const top = [P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h)];
-  const left = [P(x, y + d, z + h), P(x + w, y + d, z + h), P(x + w, y + d, z), P(x, y + d, z)];
-  const right = [P(x + w, y, z + h), P(x + w, y + d, z + h), P(x + w, y + d, z), P(x + w, y, z)];
+  // the two sides that face the camera (the default view sees y + d and x + w)
+  const xs = cam.s >= 0 ? x + w : x;
+  const ys = cam.c >= 0 ? y + d : y;
+  const left = [P(x, ys, z + h), P(x + w, ys, z + h), P(x + w, ys, z), P(x, ys, z)];
+  const right = [P(xs, y, z + h), P(xs, y + d, z + h), P(xs, y + d, z), P(xs, y, z)];
   const bad = o.hot === 'bad';
   const edge = bad ? 'var(--bad)' : o.hot ? 'var(--plasma)' : 'var(--iso-edge)';
   const topFill = bad ? 'color-mix(in srgb, var(--bad) 22%, var(--iso-top))' : o.hot ? 'color-mix(in srgb, var(--plasma) 22%, var(--iso-top))' : o.tint ? `color-mix(in srgb, var(--${o.tint}) 13%, var(--iso-top))` : 'var(--iso-top)';
@@ -44,14 +75,27 @@ export function block(o, id) {
   s += `<polygon points="${pts(left)}" fill="var(--iso-side)" stroke="var(--iso-edge)" stroke-width="1.2" stroke-linejoin="round"/>`;
   s += `<polygon points="${pts(right)}" fill="url(#${id}-h-${bad ? 'bad' : o.hatch || 'plasma'})" stroke="var(--iso-edge)" stroke-width="1.2" stroke-linejoin="round"/>`;
   s += `<polygon points="${pts(top)}" fill="${topFill}" stroke="${edge}" stroke-width="${o.hot ? 2.6 : 1.2}" stroke-linejoin="round"/>`;
+  const [ax, ay] = axes();
+  const zu = zUnit() / U;
   if (o.face && h >= 0.42) {
-    const p = P(x + 0.24, y + d, z + h / 2 - 0.17);
-    s += `<text class="iso-face" transform="matrix(${C30},0.5,0,1,${f1(p[0])},${f1(p[1])})">${esc(clip(o.face, Math.max(4, Math.floor((w - 0.3) * (o.fch || 2.9)))))}</text>`;
+    // on whichever visible side faces the camera more, written left to right (never mirrored)
+    const onY = Math.abs(cam.c) >= Math.abs(cam.s);
+    const dir = onY ? ax : ay;
+    const fwd = dir[0] >= 0;
+    const len = onY ? w : d;
+    const p = onY ? P(fwd ? x + 0.24 : x + w - 0.24, ys, z + h / 2 - 0.17) : P(xs, fwd ? y + 0.24 : y + d - 0.24, z + h / 2 - 0.17);
+    const m = (fwd ? dir : [-dir[0], -dir[1]]).map((n) => (n / U).toFixed(3));
+    s += `<text class="iso-face" transform="matrix(${m[0]},${m[1]},0,${zu.toFixed(3)},${f1(p[0])},${f1(p[1])})">${esc(clip(o.face, Math.max(4, Math.floor((len - 0.3) * (o.fch || 2.9)))))}</text>`;
   }
   if (o.top != null && o.top !== '') {
     const p = P(x + w / 2, y + d / 2, z + h);
     const small = String(o.top).length > 3;
-    s += `<text class="iso-top${small ? ' is-small' : ''}" text-anchor="middle" dominant-baseline="central" transform="matrix(${C30},0.5,${-C30},0.5,${f1(p[0])},${f1(p[1])})">${esc(clip(o.top, Math.max(3, Math.floor(w * 3))))}</text>`;
+    // lie flat on the top, turned (by quarter turns) so it reads left to right: (a, b), (b, -a), (-a, -b), (-b, a)
+    const neg = (v) => [-v[0], -v[1]];
+    let best = [ax, ay];
+    for (const pair of [[ay, neg(ax)], [neg(ax), neg(ay)], [neg(ay), ax]]) if (pair[0][0] > best[0][0] + 1e-6) best = pair;
+    const m = [...best[0], ...best[1]].map((n) => (n / U).toFixed(3));
+    s += `<text class="iso-top${small ? ' is-small' : ''}" text-anchor="middle" dominant-baseline="central" transform="matrix(${m.join(',')},${f1(p[0])},${f1(p[1])})">${esc(clip(o.top, Math.max(3, Math.floor(w * 3))))}</text>`;
   }
   return `${s}</g>`;
 }
@@ -222,9 +266,12 @@ export function viewOf(world, blocks) {
   return [b[0] - pad, b[1] - pad - 60, b[2] - b[0] + pad * 2, b[3] - b[1] + pad * 2 + 60];
 }
 
+// a block's corner nearest the camera, as a depth (the default view: x + w, y + d)
+const near = (o) => depth(cam.s >= 0 ? o.x + o.w : o.x, cam.c >= 0 ? o.y + o.d : o.y);
+
 /** SVG markup for a set of (interpolated) objects */
 export function draw(id, map, links, view) {
-  const order = [...map.values()].filter((o) => o.w != null).sort((a, b) => Math.round(a.z * 10) - Math.round(b.z * 10) || a.x + a.w + a.y + a.d - (b.x + b.w + b.y + b.d));
+  const order = [...map.values()].filter((o) => o.w != null).sort((a, b) => Math.round(a.z * 10) - Math.round(b.z * 10) || near(a) - near(b));
   let s = `${defs(id)}<rect x="${f1(view[0] - 3000)}" y="${f1(view[1] - 3000)}" width="${f1(view[2] + 6000)}" height="${f1(view[3] + 6000)}" fill="url(#${id}-floor)"/>`;
   for (const o of order) if (o.op > 0.01) s += block(o, id);
   for (const l of links) s += link(l, map);
