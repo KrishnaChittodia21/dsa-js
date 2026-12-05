@@ -56,8 +56,40 @@ export function defs(id) {
 }
 
 // one block: a lit top, a dark side carrying the label, a hatched side in its zone colour, a soft shadow
+/**
+ * A live effect on a block (o.fx), drawn at the middle of its top face and scaled by o.fxs (1 = about one block).
+ * fire: flickering flames, a glow and rising embers · glow: a pulsing ring · sparkle: twinkling stars (a win) ·
+ * ripple: rings spreading on water. The SVG is rebuilt every tween frame, so each animation starts at a negative delay
+ * taken from one clock (--ph): it keeps its phase across rebuilds and reads as one unbroken motion.
+ */
+function fx(o, id) {
+  const p = P(o.x + o.w / 2, o.y + o.d / 2, o.z + o.h);
+  const k = o.fxs ?? 1;
+  const ph = `--ph:${-(performance.now() % 60000).toFixed(0)}ms`;
+  const g = (inner) => `<g class="iso-fx fx-${o.fx}" style="${ph}" transform="translate(${f1(p[0])},${f1(p[1])}) scale(${k.toFixed(2)})">${inner}</g>`;
+  if (o.fx === 'fire') {
+    const flame = (c, sx, sy, n) => `<path class="fx-fl fx-fl${n}" d="M0,0 C${-9 * sx},-4 ${-9 * sx},${-16 * sy} 0,${-30 * sy} C${9 * sx},${-16 * sy} ${9 * sx},-4 0,0Z" fill="${c}"/>`;
+    const ember = (cx, n) => `<circle class="fx-em fx-em${n}" cx="${cx}" cy="-8" r="1.8"/>`;
+    return g(`<ellipse class="fx-glow" rx="24" ry="13" fill="#ff7a1a" filter="url(#${id}-soft)"/>${flame('#ff4d1a', 1, 1, 1)}${flame('#ff9a1f', 0.72, 0.78, 2)}${flame('#ffe066', 0.42, 0.5, 3)}${ember(-5, 1)}${ember(4, 2)}${ember(0, 3)}`);
+  }
+  if (o.fx === 'glow') {
+    const [rx, ry] = ellipse(Math.max(o.w, o.d) * 0.62);
+    return g(`<ellipse class="fx-ring" rx="${f1(rx)}" ry="${f1(ry)}"/><ellipse class="fx-ring fx-ring2" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
+  }
+  if (o.fx === 'ripple') {
+    const [rx, ry] = ellipse(Math.min(o.w, o.d) * 0.45);
+    return g(`<ellipse class="fx-rip" rx="${f1(rx)}" ry="${f1(ry)}"/><ellipse class="fx-rip fx-rip2" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
+  }
+  if (o.fx === 'sparkle') {
+    const star = (cx, cy, n) => `<g transform="translate(${cx},${cy})"><path class="fx-st fx-st${n}" d="M0,-9 L2,-2 L9,0 L2,2 L0,9 L-2,2 L-9,0 L-2,-2Z"/></g>`;
+    return g(`${star(-22, -18, 1)}${star(20, -30, 2)}${star(4, -46, 3)}${star(26, -6, 4)}`);
+  }
+  return '';
+}
+
 export function block(o, id) {
   const { x, y, z, w, d, h } = o;
+  if (o.ghost) return o.fx ? `<g opacity="${o.op.toFixed(3)}">${fx(o, id)}</g>` : ''; // an effect on its own, no box
   const top = [P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h)];
   // the two sides that face the camera (the default view sees y + d and x + w)
   const xs = cam.s >= 0 ? x + w : x;
@@ -93,10 +125,16 @@ export function block(o, id) {
     // lie flat on the top, turned (by quarter turns) so it reads left to right: (a, b), (b, -a), (-a, -b), (-b, a)
     const neg = (v) => [-v[0], -v[1]];
     let best = [ax, ay];
-    for (const pair of [[ay, neg(ax)], [neg(ax), neg(ay)], [neg(ay), ax]]) if (pair[0][0] > best[0][0] + 1e-6) best = pair;
+    let alongX = true; // does the text run along the block's x side (w) or its y side (d)?
+    for (const [pair, ax2] of [[[ay, neg(ax)], false], [[neg(ax), neg(ay)], true], [[neg(ay), ax], false]]) if (pair[0][0] > best[0][0] + 1e-6) (best = pair), (alongX = ax2);
     const m = [...best[0], ...best[1]].map((n) => (n / U).toFixed(3));
-    s += `<text class="iso-top${small ? ' is-small' : ''}" text-anchor="middle" dominant-baseline="central" transform="matrix(${m.join(',')},${f1(p[0])},${f1(p[1])})">${esc(clip(o.top, Math.max(3, Math.floor(w * 3))))}</text>`;
+    const label = clip(o.top, Math.max(3, Math.floor(w * 3)));
+    // the largest font (text px = world units × U) that keeps the label inside the top face; CSS takes min(its size, --fit)
+    const [span, across] = alongX ? [w, d] : [d, w];
+    const fit = Math.min((0.7 * span * U) / (0.62 * String(label).length), 0.9 * across * U);
+    s += `<text class="iso-top${small ? ' is-small' : ''}" style="--fit:${fit.toFixed(1)}px" text-anchor="middle" dominant-baseline="central" transform="matrix(${m.join(',')},${f1(p[0])},${f1(p[1])})">${esc(label)}</text>`;
   }
+  if (o.fx) s += fx(o, id);
   return `${s}</g>`;
 }
 
@@ -104,7 +142,7 @@ export function callout(o) {
   const a = P(o.x, o.y, o.z);
   const bx = a[0] + o.dx;
   const by = a[1] + o.dy;
-  const text = clip(o.text, 34);
+  const text = clip(o.n != null ? String(o.text).replace('{n}', o.dp ? o.n.toFixed(o.dp) : Math.round(o.n)) : o.text, 34); // {n}: a counter that tweens (dp: decimals)
   const w = 20 + text.length * 8.2;
   // cls: extra classes; up: the leader drops straight down from the pill (the Visualizer's pointers)
   const cls = `${o.bad ? 'is-bad' : o.hot ? 'is-hot' : ''}${o.cls ? ` ${o.cls}` : ''}`;

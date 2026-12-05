@@ -560,8 +560,8 @@
 .iso-tool:focus-visible { outline: 2px solid var(--plasma); outline-offset: 2px; }
 @media (max-width: 560px) { .iso-tools { top: auto; bottom: 96px; } } /* the step chip spans the top on a phone */
 .viz-iso .iso-face { font: 700 13.5px var(--f-mono); letter-spacing: 0.06em; fill: var(--iso-label); text-transform: uppercase; }
-.viz-iso .iso-top { font: 800 21px var(--f-mono); fill: var(--iso-edge); }
-.viz-iso .iso-top.is-small { font-size: 14px; font-weight: 800; }
+.viz-iso .iso-top { font: 800 21px var(--f-mono); font-size: min(21px, var(--fit, 99px)); fill: var(--iso-edge); }
+.viz-iso .iso-top.is-small { font-size: min(14px, var(--fit, 99px)); font-weight: 800; }
 .viz-iso .iso-call line { stroke: var(--iso-edge); stroke-width: 1.5; }
 .viz-iso .iso-call circle { fill: var(--iso-top); stroke: var(--iso-edge); stroke-width: 1.6; }
 .viz-iso .iso-call rect { fill: var(--iso-pill); }

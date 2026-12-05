@@ -7,9 +7,10 @@ import { draw, layout, viewOf, P, setCamera, DEFAULT_CAM } from './iso.js';
  * lift off, moved ones slide, and the scene's camera glides to where the step happens. Reduced motion jumps instead.
  * mode: 'board' (S1) | 'scene' (S2); bad: the step where a prediction went wrong (drawn red).
  * Other worlds (the Visualizer): pass `world` ({ blocks, links, callouts, box? }) instead of a step, with its own
- * `render` (same signature as iso.js draw), tween length `dur` (ms) and `className`.
+ * `render` (same signature as iso.js draw), tween length `dur` (ms) and `className`. A world with `flow: true` tweens at
+ * an even pace (a rope burning, a clock running) instead of easing out, so a played sequence reads as one motion.
  */
-const NUM = ['x', 'y', 'z', 'w', 'd', 'h', 'op', 'dx', 'dy', 'ang', 'dial']; // ang, dial: the event loop's arm (factory.js)
+const NUM = ['x', 'y', 'z', 'w', 'd', 'h', 'op', 'dx', 'dy', 'ang', 'dial', 'n']; // ang, dial: the event loop's arm (factory.js); n: a counter in a callout's text
 const ease = (t) => 1 - (1 - t) ** 3;
 const isDefault = (c) => c[0] === DEFAULT_CAM[0] && c[1] === DEFAULT_CAM[1];
 
@@ -215,11 +216,12 @@ export default function IsoStage({ step, output, mode = 'board', bad = false, la
     const from = s.cur;
     const keys = new Set([...from.keys(), ...target.keys()]);
     const dur = reduce || !from.size ? 0 : ms;
+    const curve = given?.flow ? (t) => t : ease;
     const t0 = performance.now();
     cancelAnimationFrame(s.raf);
     const frame = (now) => {
       const k = dur ? Math.min(1, (now - t0) / dur) : 1;
-      const e = ease(k);
+      const e = curve(k);
       const map = new Map();
       for (const key of keys) {
         const a = from.get(key);

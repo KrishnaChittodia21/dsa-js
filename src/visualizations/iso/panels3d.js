@@ -106,7 +106,7 @@ function stackPart(p, pk) {
   const B = [{ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(w + 0.8, faceW(name)), d: 2.8, h: TILE, floor: true, hatch: 'uv', face: name }];
   shown.forEach((v, k) => {
     const top = k === shown.length - 1;
-    B.push({ key: `${pk}:s${off + k}`, x: 0.4, y: 0.4, z: TILE + k * 0.66, w, d: 2, h: 0.6, hatch: 'uv', face: `${k === 0 && off ? `+${off} … ` : ''}${str(v)}`, top: top ? str(v) : '', hot: top, shadow: true });
+    B.push({ key: `${pk}:s${off + k}`, x: 0.4, y: 0.4, z: TILE + k * 0.86, w, d: 2, h: 0.8, hatch: 'uv', face: `${k === 0 && off ? `+${off} … ` : ''}${str(v)}`, top: top ? str(v) : '', hot: top, shadow: true });
   });
   return { blocks: B, links: [], callouts: [] };
 }
