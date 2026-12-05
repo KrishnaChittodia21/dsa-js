@@ -104,6 +104,28 @@ test('JS Core: modules marked done and predictions kept; once right stays right;
   assert.deepEqual(migrate(older).core, {});
 });
 
+test('JS Core puzzles: opening the answer or winning marks solved; a later win upgrades it, nothing downgrades', () => {
+  const seen = run([{ type: 'CORE_PUZZLE', id: 'hanoi', won: false }]);
+  assert.equal(seen.core.puzzles.hanoi.won, false);
+  const won = run([{ type: 'CORE_PUZZLE', id: 'hanoi', won: true }], seen);
+  assert.equal(won.core.puzzles.hanoi.won, true);
+  assert.equal(won.core.puzzles.hanoi.at, seen.core.puzzles.hanoi.at, 'keeps the first time');
+  assert.equal(run([{ type: 'CORE_PUZZLE', id: 'hanoi', won: false }], won), won, 'opening the answer after a win changes nothing');
+});
+
+test('Revision: a playable puzzle whose answer was opened but never won comes back after 3 days; won or game-less ones do not', async () => {
+  const { puzzleMisses } = await import('../src/core/misses.js');
+  const s = run([
+    { type: 'CORE_PUZZLE', id: 'hanoi', won: false, title: 'Tower of Hanoi', playable: true },
+    { type: 'CORE_PUZZLE', id: 'egg-drop', won: true, title: 'The egg drop', playable: true },
+    { type: 'CORE_PUZZLE', id: 'three-switches', won: false, title: 'Three switches', playable: false },
+  ]);
+  const at = s.core.puzzles.hanoi.at;
+  assert.deepEqual(puzzleMisses(s, at), [{ id: 'hanoi', title: 'Tower of Hanoi', due: 3 }]);
+  assert.equal(puzzleMisses(s, at + 3 * 864e5)[0].due, 0);
+  assert.deepEqual(puzzleMisses(run([{ type: 'CORE_PUZZLE', id: 'hanoi', won: true }], s), at), []);
+});
+
 test('JS Core predictions for the Revision queue: still wrong now; right after a miss, a re-check 7 days later', async () => {
   const { coreMisses } = await import('../src/core/misses.js');
   const s = run([

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { KindTag } from '../components/ui/primitives.jsx';
 import { Link } from 'react-router';
 import Icon from '../components/ui/Icon.jsx';
+import FilterSelect from '../components/ui/FilterSelect.jsx';
 import { monogram } from '../components/question/ProblemPanel.jsx';
 import { useProgress } from '../state/ProgressContext.jsx';
 import { allQuestions, topics, topicById, patternById, companies, companyById, companyQuestions } from '../content/index.js';
@@ -14,19 +15,6 @@ const STATUSES = [
   ['attempted', 'Attempted'],
   ['solved', 'Solved'],
 ];
-
-/** A pill-shaped native <select> with a muted "label" prefix (keyboard + screen-reader friendly). */
-function FilterSelect({ label, value, onChange, children }) {
-  return (
-    <label className={`ql-fsel${value !== 'all' ? ' ql-fsel--on' : ''}`} style={{ '--em': `${label.length * 7.5 + 12}px` }}>
-      <em>{label}</em>
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-        {children}
-      </select>
-      <Icon name="chevronDown" size={14} />
-    </label>
-  );
-}
 
 export default function QuestionsPage() {
   const { progress } = useProgress();

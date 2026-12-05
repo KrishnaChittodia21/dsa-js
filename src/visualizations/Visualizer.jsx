@@ -9,6 +9,8 @@ import { questionById } from '../content/index.js';
 import IsoStage from '../components/core/iso/IsoStage.jsx';
 import { KINDS_3D, drawPanels, panelsWorld } from './iso/panels3d.js';
 import { saveUiPrefs, useUiPrefs } from '../lib/uiPrefs.js';
+import { drawOffice } from '../components/core/iso/office.js';
+import { callStackWorlds } from './iso/callStack.js';
 
 const PREDICT_KEY = 'dsa-journey:predict-mode';
 function loadPredictPref() {
@@ -338,6 +340,13 @@ export default function Visualizer({ scenario, input, caption, compact = false, 
     }
     return { minWidth: Math.round(w * 0.8), minHeight: Math.round(h * 0.8) };
   }, [use3d, frames, bars]);
+  // a recursive run (runFrames sets callStats) can also be shown as the JS Core Context view: Steps | Call stack
+  const callStats = frames.find((f) => f.callStats)?.callStats;
+  const [callView, setCallView] = useState(false);
+  const callWorlds = useMemo(() => (callStats && callView ? callStackWorlds(frames, !!window.matchMedia?.('(max-width: 560px)').matches) : null), [callStats, callView, frames]);
+  // on a phone the stage takes the tall layout's own shape, as JS Core's Context view does (EnginePlayer)
+  const cw0 = callWorlds?.[0];
+  const callTall = cw0 && window.matchMedia?.('(max-width: 560px)').matches ? cw0.frame || [cw0.box[2] - cw0.box[0], cw0.box[3] - cw0.box[1]] : null;
   if (!def) return <div className="card muted small">Unknown visualization “{scenario}”.</div>;
   const frame = frames[Math.min(step, frames.length - 1)] || { note: '', panels: [] };
   const last = frames.length - 1;
@@ -426,7 +435,21 @@ export default function Visualizer({ scenario, input, caption, compact = false, 
           <p className="viz-desc">{caption || def.description}</p>
         </div>
         <div className="viz-head-act">
-          {can3d && (
+          {callStats && (
+            <div className="seg" role="group" aria-label="View">
+              {['Steps', 'Call stack'].map((m) => (
+                <button key={m} type="button" aria-pressed={(m === 'Call stack') === callView} onClick={() => setCallView(m === 'Call stack')}>
+                  {m}
+                </button>
+              ))}
+            </div>
+          )}
+          {callWorlds && (
+            <span className="viz-calls-sum">
+              calls {callStats.calls} · deepest {callStats.deepest} · repeats {callStats.repeats} · memo lookups {callStats.memo}
+            </span>
+          )}
+          {can3d && !callWorlds && (
             <div className="seg viz-dim" role="group" aria-label="Drawing">
               {['3d', '2d'].map((m) => (
                 <button key={m} type="button" aria-pressed={(m === '3d') === view3d} onClick={() => saveUiPrefs({ vizMode: m })}>
@@ -488,16 +511,22 @@ export default function Visualizer({ scenario, input, caption, compact = false, 
         </div>
       )}
 
-      <div ref={body} className={`viz-body${hasSide || showCx ? ' viz-body--side' : ''}`}>
+      <div ref={body} className={`viz-body${hasSide || showCx ? ' viz-body--side' : ''}`} style={callTall ? { '--viz-h': 'auto' } : undefined}>
         <div className={`viz-stage${use3d ? ' viz-stage--3d' : ''}`} ref={stageRef} style={!use3d && zoom < 1 ? { zoom } : undefined}>
-          {use3d && (
+          {callWorlds && (
+            <div className="viz-iso-wrap viz-calls" style={callTall ? { aspectRatio: `${callTall[0]} / ${callTall[1]}`, height: 'auto' } : undefined}>
+              <IsoStage world={callWorlds[Math.min(step, callWorlds.length - 1)]} render={drawOffice} dur={motion.ms} className="viz-iso" label={`Call stack, step ${step + 1} of ${frames.length}`} />
+            </div>
+          )}
+          {use3d && !callWorlds && (
             <div className="viz-iso-wrap" style={floorMin}>
               <IsoStage world={world} render={drawPanels} dur={motion.ms} className="viz-iso" label={`${def.title}, drawn in 3D: step ${step + 1} of ${frames.length}`} />
             </div>
           )}
-          {stagePanels.map((p, i) => (
-            <Panel key={i} panel={p} bars={bars} />
-          ))}
+          {!callWorlds &&
+            stagePanels.map((p, i) => (
+              <Panel key={i} panel={p} bars={bars} />
+            ))}
         </div>
         {(hasSide || showCx) && (
           <div className="viz-side">

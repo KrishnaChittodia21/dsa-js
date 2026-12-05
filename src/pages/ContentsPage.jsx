@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Check, ChevronRight, Lock, PlayCircle, Search, X } from 'lucide-react';
+import { Check, ChevronRight, Lock, PlayCircle, Search } from 'lucide-react';
 import CoachTip from '../components/guide/CoachTip.jsx';
+import FilterSelect from '../components/ui/FilterSelect.jsx';
 import { hasVisual } from '../components/PatternVisual.jsx';
 import { TAB_META } from '../components/guide/studyLoop.js';
 import { useProgress } from '../state/ProgressContext.jsx';
@@ -97,7 +98,9 @@ export default function ContentsPage() {
       },
       { replace: true },
     );
-  const toggle = (k, cur, v) => setParam(k, cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]);
+  // one choice per dropdown; an older link may carry several, shown as "N chosen" until one is picked
+  const one = (cur) => (cur.length === 1 ? cur[0] : cur.length ? 'many' : 'all');
+  const pickOne = (k, v) => setParam(k, v === 'all' ? [] : [v]);
   const clearAll = () =>
     setParams(
       (p) => {
@@ -187,14 +190,7 @@ export default function ContentsPage() {
   };
   const shown = [...views.values()].flat();
   const shownProblems = shown.reduce((a, v) => a + v.questions.length, 0);
-  const label = (opts, v) => opts.find(([id]) => id === v)[1];
-  const active = [
-    ...(query.trim() ? [['q', `“${query.trim()}”`, () => setParam('q', '')]] : []),
-    ...fStatus.map((v) => [`s-${v}`, label(STATUS, v), () => toggle('status', fStatus, v)]),
-    ...fDiff.map((v) => [`d-${v}`, label(DIFFS, v), () => toggle('diff', fDiff, v)]),
-    ...(fCompany ? [['co', companyById[fCompany].name, () => setParam('company', '')]] : []),
-    ...fHas.map((v) => [`h-${v}`, `Has ${label(HAS, v).toLowerCase()}`, () => toggle('has', fHas, v)]),
-  ];
+  const anyFilter = !!(query.trim() || fStatus.length || fDiff.length || fCompany || fHas.length);
 
   return (
     <div className="page cx">
@@ -241,50 +237,32 @@ export default function ContentsPage() {
           <Search aria-hidden="true" />
           <input className="input" type="search" placeholder="Search topics, lesson steps, patterns, questions…" aria-label="Search the contents" value={query} onChange={(e) => setParam('q', e.target.value)} />
         </label>
-        <ChipRow id="cx-f-status" title="Status" opts={STATUS} on={fStatus} counts={counts.status} onToggle={(v) => toggle('status', fStatus, v)} />
-        <ChipRow
-          id="cx-f-diff"
-          title="Difficulty"
-          opts={DIFFS}
-          on={fDiff}
-          counts={counts.diff}
-          onToggle={(v) => toggle('diff', fDiff, v)}
-          lead={(v) => (
-            <span className={DIFF_CLS[label(DIFFS, v)]} aria-hidden="true">
-              {DIFF_LETTER[label(DIFFS, v)]}
-            </span>
-          )}
-        />
-        <div className="cx-frow">
-          <label className="cx-flabel" htmlFor="cx-f-company">
-            Company
-          </label>
-          <select id="cx-f-company" className="select cx-sel" value={fCompany} onChange={(e) => setParam('company', e.target.value)}>
-            <option value="">Any company</option>
-            {COMPANY_OPTIONS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <ChipRow id="cx-f-has" title="Has" opts={HAS} on={fHas} counts={counts.has} unit="topics" onToggle={(v) => toggle('has', fHas, v)} />
-        <div className="cx-active">
-          <span className="cx-active-n" role="status">
-            <b>{shownProblems}</b> problem{shownProblems === 1 ? '' : 's'} · <b>{shown.length}</b> topic{shown.length === 1 ? '' : 's'}
-            {filtering ? ' match' : ''}
-          </span>
-          {active.map(([k, l, rm]) => (
-            <button key={k} type="button" className="chip cx-rm" onClick={rm} aria-label={`Remove filter ${l}`}>
-              {l} <X aria-hidden="true" />
-            </button>
+        <FilterSelect label="status" value={one(fStatus)} onChange={(v) => pickOne('status', v)}>
+          <Opts opts={STATUS} counts={counts.status} many={fStatus.length} />
+        </FilterSelect>
+        <FilterSelect label="difficulty" value={one(fDiff)} onChange={(v) => pickOne('diff', v)}>
+          <Opts opts={DIFFS} counts={counts.diff} many={fDiff.length} />
+        </FilterSelect>
+        <FilterSelect label="company" value={fCompany || 'all'} onChange={(v) => setParam('company', v === 'all' ? '' : v)}>
+          <option value="all">Any</option>
+          {COMPANY_OPTIONS.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
           ))}
-          {active.length > 0 && (
-            <button type="button" className="btn btn--ghost btn--sm" onClick={clearAll}>
-              Clear all
-            </button>
-          )}
-        </div>
+        </FilterSelect>
+        <FilterSelect label="has" value={one(fHas)} onChange={(v) => pickOne('has', v)}>
+          <Opts opts={HAS} counts={counts.has} many={fHas.length} />
+        </FilterSelect>
+        <span className="cx-active-n" role="status">
+          <b>{shownProblems}</b> problem{shownProblems === 1 ? '' : 's'} · <b>{shown.length}</b> topic{shown.length === 1 ? '' : 's'}
+          {filtering ? ' match' : ''}
+        </span>
+        {anyFilter && (
+          <button type="button" className="ql-clear" onClick={clearAll}>
+            Clear all
+          </button>
+        )}
       </div>
 
       <div data-guide="cx-list" className="cx-list">
@@ -351,20 +329,22 @@ export default function ContentsPage() {
   );
 }
 
-/** One labelled row of toggle chips, each with its count. */
-function ChipRow({ id, title, opts, on, counts, onToggle, lead, unit = 'problems' }) {
+/** a filter dropdown's options: Any, then each choice with how many problems it has */
+function Opts({ opts, counts, many }) {
   return (
-    <div className="cx-frow" role="group" aria-labelledby={id}>
-      <span className="cx-flabel" id={id}>
-        {title}
-      </span>
+    <>
+      <option value="all">Any</option>
+      {many > 1 && (
+        <option value="many" disabled>
+          {many} chosen
+        </option>
+      )}
       {opts.map(([v, l]) => (
-        <button key={v} type="button" className="chip" aria-pressed={on.includes(v)} onClick={() => onToggle(v)} aria-label={`${l}, ${counts[v]} ${unit}`}>
-          {lead?.(v)}
-          {l} <span className="cx-n">{counts[v]}</span>
-        </button>
+        <option key={v} value={v}>
+          {l} ({counts[v]})
+        </option>
       ))}
-    </div>
+    </>
   );
 }
 

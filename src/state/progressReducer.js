@@ -28,7 +28,8 @@ export const initialProgress = () => ({
   animate: {},
   // v2: when the last backup was exported (ms), for the "back up" nudge on the Progress page
   exportedAt: null,
-  // JS Core (/core): { modules: { [moduleId]: doneAt }, predict: { ['drill:<module>:<i>' | 'weird:<id>']: { ok, tries, at } } }
+  // JS Core (/core): { modules: { [moduleId]: doneAt }, predict: { ['drill:<module>:<i>' | 'weird:<id>']: { ok, tries, at } },
+  //   puzzles: { [puzzleId]: { at, won, title, playable } } } — solved once its game is won or its answer is opened
   core: {},
 });
 
@@ -225,6 +226,12 @@ export function progressReducer(state, action) {
     case 'CORE_MODULE_DONE': { // a JS Core module marked done
       const c = state.core;
       return { ...touch(state), core: { ...c, modules: { ...c.modules, [action.id]: c.modules?.[action.id] || now() } } };
+    }
+    case 'CORE_PUZZLE': { // won its game (won: true) or opened its answer; the first time is kept, a later win is added
+      const c = state.core;
+      const prev = c.puzzles?.[action.id];
+      if (prev && (prev.won || !action.won)) return state;
+      return { ...touch(state), core: { ...c, puzzles: { ...c.puzzles, [action.id]: { at: prev?.at || now(), won: !!action.won, title: action.title ?? prev?.title, playable: !!(action.playable ?? prev?.playable) } } } };
     }
     case 'CORE_PREDICT': { // a predict-the-output answer checked by the engine; once right stays right
       const c = state.core;

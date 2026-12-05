@@ -223,7 +223,7 @@ export function countRun(code, question, args, cap = 3_000_000) {
     const s = slots(getters, input);
     if (s > peak) peak = s;
   };
-  const target = compile(instrument(code), exportNameOf(question), [], { __rec: rec, __rv: (line, getters, value) => (rec(line, getters), value) });
+  const target = compile(instrument(code), exportNameOf(question), [], { __rec: rec, __rv: (line, getters, value) => (rec(line, getters), value), __in: () => {}, __out: () => {} });
   if (typeof target !== 'function') throw new Error(`Could not find "${exportNameOf(question)}"`);
   // the runner converts the arguments (arrays → ListNode / TreeNode…); note what arrives, so the input is not counted
   const seeInput = (...got) => {
