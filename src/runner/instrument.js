@@ -86,6 +86,44 @@ export function instrument(code) {
     else inserts.push([node.from, call]);
   } while (cursor.next());
 
+  // every function reports entry and exit (the call-stack tower): `__in(id,"name",[params]);try{…}finally{__out()}`.
+  // An expression-bodied arrow becomes `{…;try{return (expr)}finally{…}}`. Async functions and generators are left
+  // alone: they leave and re-enter the stack at await / yield, which this simple tower can't follow.
+  const cur = tree.cursor();
+  do {
+    const fn = cur.node;
+    if (!FUNCS.has(fn.name)) continue;
+    let params = null;
+    let body = null;
+    let label = null;
+    let skip = false;
+    for (let c = fn.firstChild; c; c = c.nextSibling) {
+      if (c.name === 'async' || c.name === 'Star') skip = true;
+      if (!params && (c.name === 'VariableDefinition' || c.name === 'PropertyDefinition')) label = c;
+      if (c.name === 'ParamList') params = c;
+      body = c;
+    }
+    if (skip || !params || !body || body === params) continue;
+    const names = [];
+    const visit = (n) => {
+      if (FUNCS.has(n.name)) return; // `(cmp = (a, b) => a - b)`: a and b are not this function's
+      if (n.name === 'VariableDefinition') names.push(code.slice(n.from, n.to));
+      for (let c = n.firstChild; c; c = c.nextSibling) visit(c);
+    };
+    visit(params);
+    if (!label) {
+      let p = fn.prevSibling;
+      while (p && (p.name === 'Equals' || p.name === ':')) p = p.prevSibling;
+      label = p && /VariableDefinition|PropertyDefinition|MemberExpression|VariableName/.test(p.name) ? p : null;
+    }
+    const name = label ? code.slice(label.from, label.to).replace(/\s+/g, '') : 'λ';
+    const enter = `__in(${fn.from},${JSON.stringify(name)},[${names.join(',')}]);try{`;
+    // openings go before anything else at their spot; an expression body's closing goes before an enclosing
+    // statement's record call at the same spot, inner function first
+    if (body.name === 'Block') inserts.push([body.from + 1, enter, -2 * LATE], [body.to - 1, '}finally{__out()}', 2 * LATE]);
+    else inserts.push([body.from, `{${enter}return (`, -2 * LATE], [body.to, ')}finally{__out()}}', -LATE - fn.from]);
+  } while (cur.next());
+
   // apply from the end so earlier positions stay valid; at one position the later insert goes in first, so the
   // texts end up in the order they were added (`a++;b++` → a's record call, then b's)
   const order = inserts.map((x, i) => [x[0], x[1], i + (x[2] || 0)]).sort((a, b) => b[0] - a[0] || b[2] - a[2]);

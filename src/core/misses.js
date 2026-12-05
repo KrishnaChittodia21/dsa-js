@@ -20,3 +20,15 @@ export function coreMisses(progress, now = Date.now()) {
   }
   return out;
 }
+
+export const PUZZLE_RETRY_DAYS = 3;
+/**
+ * Playable JS Core puzzles whose answer was opened but whose game was never won: back in the Revision queue
+ * PUZZLE_RETRY_DAYS after the answer was opened, to play from scratch (progressReducer CORE_PUZZLE entries).
+ * Puzzles with no game are solved by reading the answer, so they never come back. → [{ id, title, due }]
+ */
+export function puzzleMisses(progress, now = Date.now()) {
+  return Object.entries(progress.core?.puzzles || {})
+    .filter(([, e]) => e.playable && !e.won)
+    .map(([id, e]) => ({ id, title: e.title || id, due: Math.max(0, Math.ceil((e.at + PUZZLE_RETRY_DAYS * DAY - now) / DAY)) }));
+}

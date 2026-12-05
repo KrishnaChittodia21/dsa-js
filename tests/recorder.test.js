@@ -8,6 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { recordRun, firstDivergence } from '../src/runner/recorder.js';
 import { buildRunFrames, panelsFor, bigO, inputSize, historyOf } from '../src/visualizations/runFrames.js';
 import { mutants } from '../src/runner/bugs.js';
+import { callStackWorlds } from '../src/visualizations/iso/callStack.js';
+import { drawOffice } from '../src/components/core/iso/office.js';
 import sortScene from '../src/visualizations/scenes/sort-an-array.js';
 import searchScene from '../src/visualizations/scenes/binary-search.js';
 import pathScene from '../src/visualizations/scenes/find-if-path-exists-in-graph.js';
@@ -253,4 +255,83 @@ test('node-and-neighbours graphs (Clone Graph) are drawn as one graph, steady fr
   };
   const last = run.steps.length - 1;
   assert.deepEqual(seats(5), seats(last - 2)); // the original graph keeps its layout while the search moves around it
+});
+
+test('a recursive run shows the call stack tower; a loop does not', () => {
+  const q = { kind: 'function', functionName: 'fib', io: { params: ['n'], returns: 'number' } };
+  const naive = `function fib(n) {\n  if (n < 2) return n;\n  return fib(n - 1) + fib(n - 2);\n}`;
+  const memo = `function fib(n, memo = new Map()) {\n  if (n < 2) return n;\n  if (memo.has(n)) return memo.get(n);\n  const v = fib(n - 1, memo) + fib(n - 2, memo);\n  memo.set(n, v);\n  return v;\n}`;
+  const a = recordRun(naive, q, { args: [6], expected: 8 });
+  assert.deepEqual(a.callStats, { calls: 25, deepest: 6, repeats: 18, memo: 0 });
+  const b = recordRun(memo, q, { args: [6], expected: 8 });
+  // fib(2), fib(3), fib(4) come from the memo; the repeated fib(1) is a base case, not a memo lookup
+  assert.deepEqual(b.callStats, { calls: 11, deepest: 6, repeats: 4, memo: 3 });
+  const frames = buildRunFrames(b, memo);
+  checkFrames(frames);
+  const towers = frames.map((f) => f.panels.find((p) => p.label?.startsWith('call stack'))).filter(Boolean);
+  assert.ok(towers.some((t) => t.values.length === 5 && t.values[0] === '… 2 more' && t.label === 'call stack · 6 deep'), 'top 4 calls with the rest counted below');
+  assert.ok(towers.some((t) => t.values.at(-1).endsWith('· looks up memo')));
+  assert.match(frames.at(-1).note, /calls 11 · deepest 6 · repeats 4 · memo lookups 3/);
+  const loop = recordRun(bubble, sortQ, sortTest);
+  assert.equal(loop.callStats, undefined);
+  assert.ok(loop.steps.every((s) => !s.calls));
+});
+
+test('the Call stack view: memo fib becomes Context-view cards; a loop offers no view', () => {
+  const q = { kind: 'function', functionName: 'fib', io: { params: ['n'], returns: 'number' } };
+  const memo = `function fib(n, memo = new Map()) {\n  if (n < 2) return n;\n  if (memo.has(n)) return memo.get(n);\n  const v = fib(n - 1, memo) + fib(n - 2, memo);\n  memo.set(n, v);\n  return v;\n}`;
+  const frames = buildRunFrames(recordRun(memo, q, { args: [6], expected: 8 }), memo);
+  assert.ok(frames.every((f) => f.callStats?.memo === 3), 'every frame carries the run summary');
+  const worlds = callStackWorlds(frames);
+  assert.equal(worlds.length, frames.length);
+  for (const w of worlds) {
+    const keys = w.blocks.map((b) => b.key);
+    assert.equal(new Set(keys).size, keys.length, 'unique keys');
+    assert.ok(w.box.every(Number.isFinite), 'a finite camera box');
+  }
+  const deep = frames.findIndex((f) => f.depth === 6);
+  const cards = worlds[deep].blocks.filter((b) => b.k === 'card');
+  assert.equal(cards.length, 4, 'top 4 calls as cards');
+  assert.match(cards[0].name, /^\+2 below · fib\(/, 'deeper calls folded into the bottom card');
+  assert.ok(cards.at(-1).run, 'top call is the running one');
+  const memoAt = frames.findIndex((f) => f.calls?.at(-1).endsWith('looks up memo'));
+  assert.ok(worlds[memoAt].blocks.some((b) => b.k === 'env' && b.note === 'looks up memo'), 'memo lookups labelled softly');
+  assert.ok(worlds.at(-1).blocks.some((b) => b.key === 'stack-empty'), 'the last frame has returned: empty stack');
+  const env = worlds[deep].blocks.find((b) => b.k === 'env');
+  assert.equal(env.title, env.name, 'a cabinet is titled with its full call, not "<call> environment"');
+  assert.match(drawOffice('t', new Map([['e', { ...env, op: 1 }]]), [], [0, 0, 100, 100]), new RegExp(`>${env.title.replace(/[()]/g, '\\$&')}<`));
+  assert.ok(!buildRunFrames(recordRun(bubble, sortQ, sortTest), bubble).some((f) => f.callStats), 'no recursion, no view');
+});
+
+test('long calls are not clipped: the Steps tower widens, the Call stack view fits its cards and args; JS Core is unchanged', async () => {
+  const { panelsWorld } = await import('../src/visualizations/iso/panels3d.js');
+  const call = 'dfs(node 7, 2, [5,4,11])';
+  const top = panelsWorld([{ kind: 'stack', label: 'calls', values: ['dfs(node 5, 0, [])', call] }]).blocks.at(-1);
+  assert.ok(Math.floor((top.w - 0.3) * 2.3) >= call.length, `a ${top.w}-wide block holds all ${call.length} chars`);
+  const frame = { calls: ['dfs(node 5, 0, [])', call], depth: 2, callStats: {} };
+  const blocks = callStackWorlds([frame])[0].blocks;
+  const card = blocks.find((b) => b.k === 'card' && b.name === call);
+  const arg = blocks.find((b) => b.k === 'var' && b.value.startsWith('node 7'));
+  assert.ok(card?.fit && arg?.fit, 'call stack cards and args are marked fit');
+  const svg = drawOffice('t', new Map([['c', { ...card, op: 1 }], ['a', { ...arg, op: 1 }]]), [], [0, 0, 100, 100]);
+  assert.match(svg, />dfs\(node 7, 2, \[5,4,11\]\)</, 'the whole call on its card');
+  assert.match(svg, new RegExp(`>${arg.value.replace(/[()[\]]/g, '\\$&')}<`), 'the whole args value');
+  const plain = drawOffice('t', new Map([['c', { ...card, fit: false, op: 1 }]]), [], [0, 0, 100, 100]);
+  assert.match(plain, /font:800 16px/, 'without fit (JS Core) the card keeps its 16px clipped name');
+  assert.doesNotMatch(plain, />dfs\(node 7, 2, \[5,4,11\]\)</);
+});
+
+test('call stats count only recursive functions; a null child is a guard, not a repeat; tree nodes show their value', async () => {
+  // N-Queens: the `cols.some((c) => …)` callback runs inside place() but is not part of the recursion
+  const nq = { kind: 'function', functionName: 'solveNQueens', io: { params: ['n'], returns: 'any' } };
+  const queens = `function solveNQueens(n) {\n  const out = [];\n  const cols = [];\n  function place(r) {\n    if (r === n) { out.push(cols.join()); return; }\n    for (let c = 0; c < n; c++) {\n      if (cols.some((cc, rr) => cc === c || Math.abs(cc - c) === r - rr)) continue;\n      cols.push(c);\n      place(r + 1);\n      cols.pop();\n    }\n  }\n  place(0);\n  return out;\n}`;
+  const q = recordRun(queens, nq, { args: [4], expected: ['1,3,0,2', '2,0,3,1'] });
+  assert.equal(q.callStats.calls, 17, 'place() only: 17 calls, not the ~90 callback runs');
+  assert.equal(q.callStats.deepest, 6, 'solveNQueens + place(0)…place(4)');
+  // Maximum Depth: every leaf calls maxDepth(null) twice; those are guards, and nodes are labelled by value
+  const md = (await import(pathToFileURL(path.resolve('src/content/topics/trees/questions/maximum-depth-of-binary-tree.js')).href)).default;
+  const code = `function maxDepth(root) {\n  if (!root) return 0;\n  return 1 + Math.max(maxDepth(root.left), maxDepth(root.right));\n}`;
+  const t = recordRun(code, md, md.tests[0]);
+  assert.deepEqual(t.callStats, { calls: 11, deepest: 4, repeats: 0, memo: 0 });
+  assert.ok(t.steps.some((s) => s.calls?.includes('maxDepth(node 20)')), 'a tree node argument shows its value');
 });

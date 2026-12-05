@@ -4,6 +4,7 @@ import { ArrowRight, Compass, Play } from 'lucide-react';
 import NextStepCard from '../components/guide/NextStepCard.jsx';
 import CoachTip from '../components/guide/CoachTip.jsx';
 import ShortOfTheDay from '../components/guide/ShortOfTheDay.jsx';
+import PuzzleOfTheDay from '../components/core/PuzzleOfTheDay.jsx';
 import VoxCity from '../components/charts/VoxCity.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { TAB_META } from '../components/guide/studyLoop.js';
@@ -240,6 +241,7 @@ export default function Dashboard() {
       </div>
 
       <ShortOfTheDay />
+      <PuzzleOfTheDay />
 
       {/* ================= HERO ================= */}
       <section data-guide="dash-hero" className="tile tile--glow dash-hero dash-hero--solo rise" style={{ '--i': 1 }} aria-labelledby="dash-hero-title">

@@ -23,6 +23,12 @@ const clip = (s, n) => {
 };
 const MONO = 'var(--f-mono, ui-monospace, monospace)';
 const UI = 'var(--f-ui, system-ui, sans-serif)';
+// fit (a frame or environment marked fit: the call stack's long calls): shrink the mono text to its room, down to min
+// px, before clipping; ~0.62em a mono char. → [text, px]
+const fitText = (text, room, max, min) => {
+  const px = Math.max(min, Math.min(max, room / (0.62 * text.length)));
+  return [clip(text, Math.floor(room / (0.62 * px))), px];
+};
 const txt = (x, y, text, style, anchor = 'middle') => `<text x="${f1(x)}" y="${f1(y)}" text-anchor="${anchor}" dominant-baseline="central" style="${style}">${esc(text)}</text>`;
 
 // ---------- the floor plan (world units) ----------
@@ -162,7 +168,7 @@ export function officeWorlds(steps, output = [], narrow = false) {
     shown.forEach((f, k) => {
       const [x, y, z] = cardAt(k, t);
       const run = k === shown.length - 1;
-      blocks.push({ key: `fr-${f.id}`, k: 'card', x, y, z, w: CARD[0], d: CARD[1], h: CARD[2], name: k === 0 && hidden ? `+${hidden} below · ${f.name}` : f.name, tone: f.tone, thisv: f.this || '', creation: run && creating, run });
+      blocks.push({ key: `fr-${f.id}`, k: 'card', x, y, z, w: CARD[0], d: CARD[1], h: CARD[2], name: k === 0 && hidden ? `+${hidden} below · ${f.name}` : f.name, fit: !!f.fit, tone: f.tone, thisv: f.this || '', creation: run && creating, run });
     });
     // shortcut: on the wide layout it shares the "+N more environments" note's spot on a one-tray tower, so it is left out when that note shows
     if (!shown.length && (narrow || !(p.more > 0))) blocks.push({ key: 'stack-empty', k: 'more', x: t[0], y: t[1], z: cardAt(0, t)[2], text: 'call stack empty' });
@@ -171,11 +177,11 @@ export function officeWorlds(steps, output = [], narrow = false) {
       const [ox, oy] = envAt(j);
       const run = !!p.top && e.id === p.top.id;
       const outer = p.byId.get(e.outerId);
-      blocks.push({ key: `env-${e.id}`, k: 'env', x: ox, y: oy, z: 0, w: EW, d: ED, h: DZ, eid: e.id, name: e.name, tone: e.tone, note: e.note || '', outerId: e.outerId || '', outerName: outer ? outer.name : '', lit: p.lit.has(e.id), run, creation: run && creating, row: j });
+      blocks.push({ key: `env-${e.id}`, k: 'env', x: ox, y: oy, z: 0, w: EW, d: ED, h: DZ, eid: e.id, name: e.name, title: e.title, tone: e.tone, note: e.note || '', outerId: e.outerId || '', outerName: outer ? outer.name : '', lit: p.lit.has(e.id), run, creation: run && creating, row: j });
       const vars = e.vars.length > MAXVAR ? [...e.vars.slice(0, MAXVAR - 1), ['', `+${e.vars.length - MAXVAR + 1} more`, 'more', false]] : e.vars;
       vars.forEach(([name, value, kind, changed, home], n) => {
         const [x, y, z] = folderAt(ox, oy, n);
-        blocks.push({ key: `v-${e.id}-${name || '+more'}`, k: 'var', x, y, z, w: FOLDER[0], d: FOLDER[1], h: FOLDER[2], env: `env-${e.id}`, i: n, name, value: String(value), vk: kind || 'val', changed: !!changed, home: home || '' });
+        blocks.push({ key: `v-${e.id}-${name || '+more'}`, k: 'var', x, y, z, w: FOLDER[0], d: FOLDER[1], h: FOLDER[2], env: `env-${e.id}`, i: n, name, value: String(value), vk: kind || 'val', changed: !!changed, home: home || '', fit: !!e.fit });
       });
     });
     if (p.more > 0) {
@@ -200,13 +206,14 @@ function varPlate({ o, x, y, w, h }) {
   const name = clip(o.name, 10);
   // the value gets what the name leaves (mono: ~8.6px a char at 14px, ~11.8 at 19px; a non-ASCII glyph like ↩ is wider)
   const room = Math.max(3, Math.floor((w - 32 - (name.length + /[^\x20-\x7e]/.test(name)) * 8.6) / 11.8));
-  const value = more ? o.value : tdz ? (room >= 13 ? 'uninitialized' : 'TDZ') : clip(o.value, Math.min(12, room));
-  const vstyle = `font:${o.vk === 'undef' ? 'italic 700' : '800'} ${tdz || o.vk === 'undef' || more ? 18 : 19}px ${MONO};fill:${vcol}`;
+  const [fv, fpx] = o.fit && !more && !tdz ? fitText(o.value, w - 32 - (name.length + 1) * 8.6, 19, 12) : [];
+  const value = fv ?? (more ? o.value : tdz ? (room >= 13 ? 'uninitialized' : 'TDZ') : clip(o.value, Math.min(12, room)));
+  const vstyle = `font:${o.vk === 'undef' ? 'italic 700' : '800'} ${fpx ? fpx.toFixed(1) : tdz || o.vk === 'undef' || more ? 18 : 19}px ${MONO};fill:${vcol}`;
   return `<g opacity="${o.op.toFixed(3)}"><rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${o.changed || tdz ? 2.2 : 1.3}"${tdz ? ' stroke-dasharray="6 4"' : ''}/>${more ? '' : txt(x + 10, y + h / 2, name, `font:700 14px ${MONO};fill:var(--muted)`, 'start')}${txt(more ? x + w / 2 : x + w - 10, y + h / 2, value, vstyle, more ? 'middle' : 'end')}</g>`;
 }
 function envPlate({ o, x, y, w, h }) {
   const kept = o.tone === 'kept';
-  const t1 = `${clip(o.name, 14)} environment`;
+  const t1 = o.title ? clip(o.title, 26) : `${clip(o.name, 14)} environment`; // title: a caller's own heading in the same 26-char room (the call stack's full call)
   const t2 = o.creation ? 'creation phase · hoisting' : kept ? 'kept alive by a closure' : clip(o.note, 30) || (o.outerName ? `outer → ${clip(o.outerName, 18)}` : 'outer → null (end of chain)');
   return `<g opacity="${o.op.toFixed(3)}"><rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="8" fill="var(--surface)" stroke="${kept ? 'var(--volt)' : o.run ? 'var(--plasma)' : 'var(--line-3)'}" stroke-width="${kept || o.run ? 2.4 : 1.3}"/><rect x="${f1(x)}" y="${f1(y)}" width="6" height="${h}" rx="3" fill="var(--${COLOR[o.tone] || 'plasma'})"/>${txt(x + 14, y + 12, t1, `font:800 14px ${MONO};fill:var(--text)`, 'start')}${txt(x + 14, y + 28, t2, `font:600 13px ${UI};fill:${kept ? 'var(--volt)' : 'var(--muted)'}`, 'start')}</g>`;
 }
@@ -215,7 +222,8 @@ function cardPlate({ o, x, y, w, h }) {
   const badge = o.creation ? 'CREATION' : 'EXECUTION';
   const bw = o.creation ? 80 : 88;
   const bx = x + 14;
-  return `<g opacity="${o.op.toFixed(3)}"><rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="9" fill="var(--surface)" stroke="${o.run ? 'var(--plasma)' : 'var(--line-3)'}" stroke-width="${o.run ? 2.6 : 1.3}"/><rect x="${f1(x)}" y="${f1(y)}" width="6" height="${h}" rx="3" fill="var(--${col})"/>${txt(x + 14, y + 14, clip(o.name, 17), `font:800 16px ${MONO};fill:var(--text)`, 'start')}<rect x="${f1(bx)}" y="${f1(y + 27)}" width="${bw}" height="18" rx="5" fill="${o.creation ? 'none' : 'var(--plasma)'}" stroke="${o.creation ? 'var(--ice)' : 'none'}" stroke-width="1.5"${o.creation ? ' stroke-dasharray="4 3"' : ''}/>${txt(bx + bw / 2, y + 36, badge, `font:800 13px ${MONO};fill:${o.creation ? 'var(--ice-t, var(--ice))' : '#1a0b04'}`)}${o.thisv ? txt(bx + bw + 6, y + 36, `this → ${clip(o.thisv.replace(/^globalThis\b.*/, 'global'), 7)}`, `font:600 13px ${UI};fill:var(--muted)`, 'start') : ''}</g>`;
+  const [nm, npx] = o.fit ? fitText(o.name, w - 22, 16, 11) : [clip(o.name, 17), 16];
+  return `<g opacity="${o.op.toFixed(3)}"><rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="9" fill="var(--surface)" stroke="${o.run ? 'var(--plasma)' : 'var(--line-3)'}" stroke-width="${o.run ? 2.6 : 1.3}"/><rect x="${f1(x)}" y="${f1(y)}" width="6" height="${h}" rx="3" fill="var(--${col})"/>${txt(x + 14, y + 14, nm, `font:800 ${npx === 16 ? 16 : npx.toFixed(1)}px ${MONO};fill:var(--text)`, 'start')}<rect x="${f1(bx)}" y="${f1(y + 27)}" width="${bw}" height="18" rx="5" fill="${o.creation ? 'none' : 'var(--plasma)'}" stroke="${o.creation ? 'var(--ice)' : 'none'}" stroke-width="1.5"${o.creation ? ' stroke-dasharray="4 3"' : ''}/>${txt(bx + bw / 2, y + 36, badge, `font:800 13px ${MONO};fill:${o.creation ? 'var(--ice-t, var(--ice))' : '#1a0b04'}`)}${o.thisv ? txt(bx + bw + 6, y + 36, `this → ${clip(o.thisv.replace(/^globalThis\b.*/, 'global'), 7)}`, `font:600 13px ${UI};fill:var(--muted)`, 'start') : ''}</g>`;
 }
 
 // the scope-chain tube: from a drawer's left side out to the lane, along it, into its outer drawer

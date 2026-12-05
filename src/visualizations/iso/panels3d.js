@@ -101,7 +101,7 @@ function stackPart(p, pk) {
   const vals = p.values || [];
   const shown = vals.slice(-9);
   const off = vals.length - shown.length;
-  const w = clamp(Math.max(3, ...shown.map((v) => str(v).length + (off ? 4 : 0))) / 2.8 + 0.6, 2.6, 6);
+  const w = clamp(Math.max(3, ...shown.map((v) => str(v).length + (off ? 4 : 0))) / 2.3 + 0.5, 2.6, 11); // faces hold 2.3 chars per unit; 11 fits a 24-char call like dfs(node 7, 2, [5,4,11])
   const name = `${p.label || 'stack'}${vals.length ? '' : ' · empty'}`;
   const B = [{ key: `${pk}:base`, x: 0, y: 0, z: 0, w: Math.max(w + 0.8, faceW(name)), d: 2.8, h: TILE, floor: true, hatch: 'uv', face: name }];
   shown.forEach((v, k) => {

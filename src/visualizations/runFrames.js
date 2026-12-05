@@ -601,7 +601,11 @@ export function buildRunFrames(run, code, scene = {}, questionParams = []) {
     const at = s.op !== undefined && ops[s.op] ? `op ${s.op + 1} · ${opText(ops[s.op])} · ` : '';
     const panels = panelsFor(s.vars, prev, opts);
     if (ops.length && s.op !== undefined) panels.unshift(opsPanel(ops, s.op));
+    // a recursive run: the top calls as a tower (the recorder keeps the top 4)
+    // a short title: the stack plate grows to fit its title. Calls under the top 4 show as one "… N more" block.
+    if (s.calls) panels.unshift({ kind: 'stack', label: `call stack · ${s.depth} deep`, values: s.depth > s.calls.length ? [`… ${s.depth - s.calls.length} more`, ...s.calls] : s.calls });
     const frame = { line: s.line, note: `${at}Line ${s.line}: ${told || `\`${clip(src, 48)}\`${what.length ? ` → ${what.join(', ')}` : ''}`}`, panels };
+    if (s.calls) Object.assign(frame, { calls: s.calls, depth: s.depth }); // for the Call stack view (iso/callStack.js)
     if (predicts.has(i)) frame.predict = predicts.get(i);
     if (scene.predict && !isSampled && ctx.next && predicts.size < (scene.maxPredicts ?? 3)) {
       const asked = scene.predict(ctx);
@@ -612,10 +616,12 @@ export function buildRunFrames(run, code, scene = {}, questionParams = []) {
   });
   const last = steps.length ? panelsFor(prev, prev, opts) : [];
   if (ops.length && Array.isArray(run.output)) last.unshift(...wrapRow({ kind: 'array', label: 'returned by each operation', values: run.output.slice(0, 26).map(label), highlights: {} }, 6));
-  const sampled = run.truncated ? ` (a long run: every ${run.stride}th step is shown)` : '';
+  const cs = run.callStats;
+  const sampled = `${run.truncated ? ` (a long run: every ${run.stride}th step is shown)` : ''}${cs ? ` · calls ${cs.calls} · deepest ${cs.deepest} · repeats ${cs.repeats} · memo lookups ${cs.memo}` : ''}`;
   if (run.compileError) frames.push({ note: `Could not run: ${run.compileError}`, panels: last });
   else if (run.error) frames.push({ note: `Stopped with an error: ${run.error}${sampled}`, panels: last });
   else frames.push({ note: `Returned ${clip(run.outputText || '', 80)}: ${run.passed ? 'correct ✓' : 'not the expected answer ✗'}${sampled}`, panels: last });
+  if (cs) for (const f of frames) f.callStats = cs; // the run recursed: the Visualizer offers Steps | Call stack
   return frames;
 }
 

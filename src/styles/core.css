@@ -327,3 +327,36 @@
 @media (prefers-reduced-motion: reduce) {
   .iso-link.is-read { animation: none; }
 }
+
+/* ---------- Puzzles tab (components/core/PuzzleRoom) ---------- */
+.pz-cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.pz-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.pz-card { display: grid; gap: 6px; align-content: start; justify-items: start; height: 100%; padding: 14px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); color: var(--text); text-decoration: none; transition: border-color 0.15s ease, transform 0.15s ease; }
+.pz-card:hover { border-color: color-mix(in srgb, var(--plasma) 45%, var(--line)); transform: translateY(-1px); }
+.pz-card:focus-visible { outline: 2px solid var(--plasma); outline-offset: 2px; }
+.pz-card b { font: 800 1.05rem/1.2 var(--f-display); }
+.pz-blurb { color: var(--text-2); font-size: 0.9rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pz-one { display: grid; gap: 12px; }
+.pz-crumbs { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pz-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pz-head .eyebrow { flex-basis: 100%; }
+.pz-head h2 { margin: 0; font: 800 1.6rem/1.15 var(--f-display); font-stretch: 112%; }
+.pz-hints { display: grid; gap: 8px; }
+.pz-hint, .pz-answer { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.pz-answer { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.pz-answer p { margin: 0 0 4px; }
+.pz-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pz-sub { margin: 8px 0 0; font: 800 1.1rem/1.2 var(--f-display); }
+.pz-player { display: grid; gap: 10px; }
+@media (max-width: 560px) { .pz-player .cx-stagebox { min-height: 470px; } }
+.pz-moves { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.pz-moves.is-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(44px, max-content)); gap: 4px; }
+.pz-lost { color: var(--bad); font-weight: 600; }
+.pz-done { color: var(--good); font: 700 0.8rem var(--f-mono); }
+.pz-card-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pz-tag { font: 700 0.72rem var(--f-mono); color: var(--plasma); letter-spacing: 0.04em; }
+.pz-moves.is-grid .btn { min-height: 44px; padding: 0; font-size: 1.2rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+.pz-moves.is-grid .btn[aria-pressed='true'] { background: color-mix(in srgb, var(--volt) 30%, var(--surface-2)); border-color: var(--volt); }
+/* puzzle blocks are smaller than the engine's, so their top labels are too */
+.pz-iso .iso-top { font-size: 14px; }
+.pz-iso .iso-top.is-small { font-size: 10.5px; }

@@ -3,16 +3,18 @@ import { Link, useSearchParams } from 'react-router';
 import EngineRoom from '../components/core/EngineRoom.jsx';
 import PredictDeck from '../components/core/PredictDeck.jsx';
 import CoercionLab from '../components/core/CoercionLab.jsx';
+import PuzzleRoom from '../components/core/PuzzleRoom.jsx';
 import { useCoreContent } from '../core/useCoreContent.js';
 import { useProgress } from '../state/ProgressContext.jsx';
 import '../styles/core.css';
 
-/** JS Core (/core?tab=concepts|weird|engine|lab): how the JavaScript engine really runs your code. */
+/** JS Core (/core?tab=concepts|weird|engine|lab|puzzles): how the JavaScript engine really runs your code. */
 const TABS = [
   { id: 'concepts', label: 'Concepts' },
   { id: 'weird', label: 'Weird parts' },
   { id: 'engine', label: 'Engine playground' },
   { id: 'lab', label: 'Coercion lab' },
+  { id: 'puzzles', label: 'Puzzles' },
 ];
 const TRACK_COLOR = { runs: 'var(--plasma)', functions: 'var(--uv)', objects: 'var(--ice)', types: 'var(--acid)', async: 'var(--volt)' };
 const STARTER = `// Paste any JavaScript and press Run in engine.
@@ -168,6 +170,7 @@ export default function CorePage() {
         {content && tab === 'weird' && <Weird content={content} />}
         {tab === 'engine' && <EngineRoom starter={STARTER} />}
         {tab === 'lab' && <CoercionLab full />}
+        {tab === 'puzzles' && <PuzzleRoom />}
       </section>
     </div>
   );

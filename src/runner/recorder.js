@@ -220,12 +220,51 @@ export function recordRun(code, question, test, { maxSteps = MAX_STEPS, refCode 
   const ops = [];
   let op;
   let skipped = null; // the last statement left out by sampling: recorded at the end so the final state shows
+  // the call stack (instrument.js reports each function's entry and exit): shown as a tower when the run recursed
+  const stack = [];
+  const seenCalls = new Map(); // fn id + args → kids the first such call made (-1 while it still runs)
+  const objIds = new WeakMap();
+  let objCount = 0;
+  // per function, so a callback (`cols.some((c) => …)`) inside a recursive one doesn't count: only functions that
+  // were on the stack twice at once are summed into callStats
+  const perFn = new Map();
+  const cs = { recursed: false };
+  const argText = (v) => (Array.isArray(v) ? (v.length <= 6 ? format(v) : `[…${v.length}]`) : v instanceof Map ? `Map(${v.size})` : v && typeof v === 'object' ? ('val' in v ? `node ${argText(v.val)}` : '{…}') : typeof v === 'string' ? JSON.stringify(v) : String(v));
+  // short arrays by content (a backtracking path), other objects by identity (a memo passed down stays the same)
+  const argKey = (v) => {
+    if (v === null || typeof v !== 'object' || (Array.isArray(v) && v.length <= 6)) return argText(v);
+    if (!objIds.has(v)) objIds.set(v, ++objCount);
+    return `#${objIds.get(v)}`;
+  };
+  const enter = (id, name, args) => {
+    if (!perFn.has(id)) perFn.set(id, { calls: 0, deepest: 0, repeats: 0, memo: 0, recursed: false });
+    const st = perFn.get(id);
+    st.calls++;
+    const key = `${id}|${args.map(argKey).join(',')}`;
+    // a guard call on a missing child (`maxDepth(null)`, `dfs(null, 3)` at every leaf) is not repeated work
+    const repeat = seenCalls.has(key) && args.every((a) => a != null);
+    if (repeat) st.repeats++;
+    if (!seenCalls.has(key)) seenCalls.set(key, -1);
+    if (stack.some((f) => f.id === id)) st.recursed = cs.recursed = true;
+    if (stack.length) stack[stack.length - 1].kids++;
+    const text = `${name}(${args.map(argText).join(', ')})`;
+    stack.push({ id, key, repeat, kids: 0, text: text.length > 28 ? `${text.slice(0, 27)}…` : text });
+    st.deepest = Math.max(st.deepest, stack.length);
+  };
+  // a repeated call that returns without calling anything, where the first such call did: it probably read a memo
+  const looksUpMemo = (f) => f.repeat && f.kids === 0 && seenCalls.get(f.key) > 0;
+  const leave = () => {
+    const f = stack.pop();
+    if (!f) return;
+    if (seenCalls.get(f.key) === -1) seenCalls.set(f.key, f.kids);
+    if (looksUpMemo(f)) perFn.get(f.id).memo++;
+  };
   // kind 1 (after an `if` statement): kept only when something changed since the last kept step;
   // kind 2 (just before a `return`): the step is marked ret: true, so a scene can tell "returns here" apart
   const rec = (line, getters, quiet, value) => {
     if (++calls > MAX_CALLS) throw new Error(`Stopped after ${MAX_CALLS.toLocaleString('en')} steps: an infinite loop, or an input too big to animate`);
     if ((calls - 1) % stride) {
-      skipped = [line, getters, quiet, value];
+      skipped = [line, getters, quiet, value, stack.slice(-4), stack.length];
       return;
     }
     skipped = null;
@@ -234,7 +273,7 @@ export function recordRun(code, question, test, { maxSteps = MAX_STEPS, refCode 
   // tree / list nodes seen on the first step (the parameters): inside a recursive call they are out of scope, so the
   // whole structure is added as "<name> (whole)" and the call's own node shows as a tag on it (runFrames.js)
   const roots = new Map();
-  const take = (line, getters, quiet, value) => {
+  const take = (line, getters, quiet, value, top = stack.slice(-4), depth = stack.length) => {
     const vars = {};
     const seen = new Set();
     const nodeVars = [];
@@ -260,6 +299,11 @@ export function recordRun(code, question, test, { maxSteps = MAX_STEPS, refCode 
       step.ret = true;
       if (value !== undefined) step.value = snapshot(value);
     }
+    if (depth) {
+      step.calls = top.map((f) => f.text);
+      if (quiet === 2 && looksUpMemo(top[top.length - 1])) step.calls[step.calls.length - 1] += ' · looks up memo';
+      step.depth = depth;
+    }
     steps.push(step);
     if (steps.length >= maxSteps) {
       // keep every other step and record half as often from now on: the whole run stays evenly covered
@@ -283,11 +327,18 @@ export function recordRun(code, question, test, { maxSteps = MAX_STEPS, refCode 
   } catch {
     input = undefined;
   }
-  const base = () => ({ language: LANGUAGE, steps, stride, truncated: stride > 1, calls, ops, logs, params, input });
+  const base = () => {
+    // no recursion: drop the tower, the run reads as before
+    if (!cs.recursed) for (const s of steps) delete s.calls, delete s.depth;
+    const recursive = [...perFn.values()].filter((f) => f.recursed);
+    const callStats = { calls: 0, deepest: 0, repeats: 0, memo: 0 };
+    for (const f of recursive) (callStats.calls += f.calls), (callStats.repeats += f.repeats), (callStats.memo += f.memo), (callStats.deepest = Math.max(callStats.deepest, f.deepest));
+    return { language: LANGUAGE, steps, stride, truncated: stride > 1, calls, ops, logs, params, input, ...(cs.recursed && { callStats }) };
+  };
 
   let target;
   try {
-    target = compile(instrument(code), exportNameOf(question), logs, { __rec: rec, __rv: (line, getters, value) => (rec(line, getters, 2, value), value) });
+    target = compile(instrument(code), exportNameOf(question), logs, { __rec: rec, __rv: (line, getters, value) => (rec(line, getters, 2, value), value), __in: enter, __out: leave });
   } catch (err) {
     return { language: LANGUAGE, steps: [], stride, truncated: false, compileError: `${err.name}: ${err.message}`, logs };
   }

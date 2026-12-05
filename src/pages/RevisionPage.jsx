@@ -4,7 +4,7 @@ import Icon from '../components/ui/Icon.jsx';
 import { useProgress } from '../state/ProgressContext.jsx';
 import { missedCheckpoints, mistakeQuestions, topicStats, topicStatus, weakAreas } from '../state/selectors.js';
 import { useCoreContent } from '../core/useCoreContent.js';
-import { coreMisses } from '../core/misses.js';
+import { coreMisses, puzzleMisses } from '../core/misses.js';
 import { patternById, topics } from '../content/index.js';
 
 const DAY = 86400000;
@@ -108,11 +108,14 @@ function buildQueue(progress, now, coreTitle) {
   if (cm.weird) {
     items.push({ key: 'c:weird', kind: 'core', title: 'Weird parts of JS', why: coreWhy(cm.weird, 'snippet'), due: cm.weird.due, rank: cm.weird.wrong ? 0 : 2, to: '/core?tab=weird' });
   }
+  for (const z of puzzleMisses(progress, now)) {
+    items.push({ key: `z:${z.id}`, kind: 'puzzle', title: z.title, why: 'you opened the answer before winning · play it from scratch, without the walkthrough', due: z.due, rank: 2, to: `/core?tab=puzzles&p=${z.id}` });
+  }
   return items.sort((a, b) => a.due - b.due || a.rank - b.rank || a.title.localeCompare(b.title));
 }
 
-const KIND_LABEL = { retry: 'retry', weak: 'weak area', lesson: 'lesson', core: 'JS Core' };
-const FRONT_TAG = { weak: 'weak area · review tab', lesson: 'completed lesson · review tab', core: 'JS Core · predict the output' };
+const KIND_LABEL = { retry: 'retry', weak: 'weak area', lesson: 'lesson', core: 'JS Core', puzzle: 'puzzle' };
+const FRONT_TAG = { weak: 'weak area · review tab', lesson: 'completed lesson · review tab', core: 'JS Core · predict the output', puzzle: 'JS Core · puzzle to replay' };
 
 function Slab({ item, index, front, wait }) {
   return (
@@ -242,7 +245,7 @@ export default function RevisionPage() {
                 <Link className="btn btn--plasma" to={front.to}>
                   Start drill <Icon name="play" size={18} />
                 </Link>
-                {front.kind !== 'core' && (
+                {front.kind !== 'core' && front.kind !== 'puzzle' && (
                   <Link className="btn btn--ghost" to="/tools?tab=cheatsheet">
                     Cheat sheet
                   </Link>
